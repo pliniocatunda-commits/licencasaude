@@ -15,7 +15,7 @@ import {
   getDocFromServer
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { Employee, Occurrence, Doctor, Secretaria, AppUser, AuditLog, TenantInfo } from '../types/index.ts';
+import { Employee, Occurrence, Doctor, Secretaria, AppUser, AuditLog, TenantInfo, AgendamentoPericia } from '../types/index.ts';
 
 // Initialize Firebase App
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
@@ -52,6 +52,7 @@ export const COLLECTIONS = {
   SECRETARIAS: 'secretarias',
   USERS: 'users',
   AUDIT_LOGS: 'audit_logs',
+  AGENDAMENTOS: 'agendamentos',
 } as const;
 
 export function getTenantCollectionPath(colName: string, tenantId?: string): string {
@@ -156,6 +157,42 @@ export const firestoreService = {
     await deleteDoc(doc(firestoreDb, getTenantCollectionPath(COLLECTIONS.SECRETARIAS, tid), id));
   },
 
+  // --- Agendamentos de Perícias (Tenant Isolated) ---
+  async getAgendamentos(tenantId?: string): Promise<AgendamentoPericia[]> {
+    const tid = this.getTenantId(tenantId);
+    const snap = await getDocs(
+      query(
+        collection(firestoreDb, getTenantCollectionPath(COLLECTIONS.AGENDAMENTOS, tid)),
+        limit(1000)
+      )
+    );
+    return snap.docs.map(d => d.data() as AgendamentoPericia);
+  },
+
+  async saveAgendamento(item: AgendamentoPericia, tenantId?: string): Promise<void> {
+    const tid = this.getTenantId(tenantId);
+    const cleanNome = String(item.nome || '').trim().slice(0, 200);
+    const cleanData = String(item.data || '').trim().slice(0, 10);
+    const cleanMatricula = String(item.matricula || '').trim().slice(0, 30);
+    const cleanSecretaria = String(item.secretaria || '').trim().slice(0, 200);
+    const payload: AgendamentoPericia = {
+      id: String(item.id).trim(),
+      data: cleanData,
+      nome: cleanNome,
+      created_at: item.created_at || new Date().toISOString(),
+      updated_at: item.updated_at || new Date().toISOString(),
+      created_by: String(item.created_by || '').trim().slice(0, 200),
+    };
+    if (cleanMatricula) payload.matricula = cleanMatricula;
+    if (cleanSecretaria) payload.secretaria = cleanSecretaria;
+    await setDoc(doc(firestoreDb, getTenantCollectionPath(COLLECTIONS.AGENDAMENTOS, tid), payload.id), payload, { merge: true });
+  },
+
+  async deleteAgendamento(id: string, tenantId?: string): Promise<void> {
+    const tid = this.getTenantId(tenantId);
+    await deleteDoc(doc(firestoreDb, getTenantCollectionPath(COLLECTIONS.AGENDAMENTOS, tid), String(id)));
+  },
+
   // --- Audit Logs (Tenant Isolated) ---
   async getAuditLogs(max = 100, tenantId?: string): Promise<AuditLog[]> {
     const tid = this.getTenantId(tenantId);
@@ -250,6 +287,7 @@ export const firestoreService = {
       occurrences: Occurrence[];
       doctors?: Doctor[];
       secretarias?: Secretaria[];
+      agendamentos?: AgendamentoPericia[];
       users?: AppUser[];
       audit_logs?: AuditLog[];
     },
@@ -294,6 +332,24 @@ export const firestoreService = {
         totalUploaded++;
       }
       await batchSec.commit();
+    }
+
+    // 2.1 Agendamentos de Perícias
+    if (data.agendamentos && data.agendamentos.length > 0) {
+      onProgress?.(`Enviando ${data.agendamentos.length} agendamentos de perícias...`, 25);
+      const agChunks: AgendamentoPericia[][] = [];
+      for (let i = 0; i < data.agendamentos.length; i += 400) {
+        agChunks.push(data.agendamentos.slice(i, i + 400));
+      }
+      for (const chunk of agChunks) {
+        const batchAg = writeBatch(firestoreDb);
+        for (const a of chunk) {
+          if (!a.id) continue;
+          batchAg.set(doc(firestoreDb, getTenantCollectionPath(COLLECTIONS.AGENDAMENTOS, tid), String(a.id)), a, { merge: true });
+          totalUploaded++;
+        }
+        await batchAg.commit();
+      }
     }
 
     // 3. Ocorrências (Licenças de Saúde, Readaptações, Maternidade)
@@ -362,6 +418,7 @@ export const firestoreService = {
     occurrences: Occurrence[];
     doctors: Doctor[];
     secretarias: Secretaria[];
+    agendamentos: AgendamentoPericia[];
     users: AppUser[];
     audit_logs: AuditLog[];
   } | null> {
@@ -371,10 +428,11 @@ export const firestoreService = {
       if (occs.length === 0) {
         return null;
       }
-      const [emps, docs, secs, logs, usrs] = await Promise.all([
+      const [emps, docs, secs, ags, logs, usrs] = await Promise.all([
         this.getEmployees(tid),
         this.getDoctors(tid),
         this.getSecretarias(tid),
+        this.getAgendamentos(tid).catch(() => []),
         this.getAuditLogs(100, tid),
         this.getUsers(tid),
       ]);
@@ -384,6 +442,7 @@ export const firestoreService = {
         occurrences: occs,
         doctors: docs,
         secretarias: secs,
+        agendamentos: ags,
         users: usrs,
         audit_logs: logs,
       };

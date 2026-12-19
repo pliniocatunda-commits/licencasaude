@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import type { Employee, Occurrence, OccurrenceType, AuditLog, AppUser, DashboardMetrics, Secretaria, Doctor, DoctorVinculo, TenantInfo, TenantEnvironment } from '../types/index.ts';
+import type { Employee, Occurrence, OccurrenceType, AuditLog, AppUser, DashboardMetrics, Secretaria, Doctor, DoctorVinculo, TenantInfo, TenantEnvironment, AgendamentoPericia } from '../types/index.ts';
 import { parseServidoresCSV } from '../utils/csvImporter.ts';
 import { normalizeSecretaria, formatarMatricula, limparCaracteres, formatarCPF } from '../utils/validation.ts';
 
@@ -46,6 +46,7 @@ interface DatabaseSchema {
   users: AppUser[];
   secretarias: Secretaria[];
   doctors: Doctor[];
+  agendamentos?: AgendamentoPericia[];
 }
 
 const DEFAULT_USERS: AppUser[] = [
@@ -734,6 +735,15 @@ export class TenantDatabaseScope {
   public setDoctorDiretor(id: string, actorEmail: string, actorRole: 'admin' | 'operator') {
     return this.manager.withTenant(this.tenantId, () => this.manager.setDoctorDiretor(id, actorEmail, actorRole));
   }
+  public getAgendamentos(search?: string, dataFiltro?: string) {
+    return this.manager.withTenant(this.tenantId, () => this.manager.getAgendamentos(search, dataFiltro));
+  }
+  public saveAgendamento(ag: any, actorEmail: string, actorRole: 'admin' | 'operator') {
+    return this.manager.withTenant(this.tenantId, () => this.manager.saveAgendamento(ag, actorEmail, actorRole));
+  }
+  public deleteAgendamento(id: string, actorEmail: string, actorRole: 'admin' | 'operator') {
+    return this.manager.withTenant(this.tenantId, () => this.manager.deleteAgendamento(id, actorEmail, actorRole));
+  }
   public getSecretarias(search?: string, ativaOnly?: boolean) {
     return this.manager.withTenant(this.tenantId, () => this.manager.getSecretarias(search, ativaOnly));
   }
@@ -1047,6 +1057,10 @@ class DatabaseManager {
             needsSave = true;
           }
 
+          if (!parsed.agendamentos || !Array.isArray(parsed.agendamentos)) {
+            parsed.agendamentos = [];
+          }
+
           // Normalize doctor IDs to clean sequential numbers (1, 2, 3...)
           if (parsed.doctors && Array.isArray(parsed.doctors)) {
             let docSeq = 1;
@@ -1181,6 +1195,7 @@ class DatabaseManager {
       users: DEFAULT_USERS,
       secretarias: DEFAULT_SECRETARIAS,
       doctors: DEFAULT_DOCTORS,
+      agendamentos: [],
     };
     this.saveTenantToDisk(tid, initial);
     return initial;
@@ -2582,6 +2597,148 @@ class DatabaseManager {
 
     this.saveToDisk(this.data);
     return doc;
+  }
+
+  public getAgendamentos(search?: string, dataFiltro?: string): AgendamentoPericia[] {
+    if (!this.data.agendamentos || !Array.isArray(this.data.agendamentos)) {
+      this.data.agendamentos = [];
+    }
+    let result = [...this.data.agendamentos];
+    if (dataFiltro) {
+      result = result.filter(a => a.data === dataFiltro);
+    }
+    if (search && search.trim()) {
+      const q = search.trim().toLowerCase();
+      const qDigits = q.replace(/\D/g, '');
+      result = result.filter(a => {
+        const mat = String(a.matricula || '').toLowerCase();
+        const matDigits = mat.replace(/\D/g, '');
+        return (
+          a.nome.toLowerCase().includes(q) ||
+          a.data.includes(q) ||
+          mat.includes(q) ||
+          (qDigits.length > 0 && matDigits.includes(qDigits)) ||
+          String(a.secretaria || '').toLowerCase().includes(q)
+        );
+      });
+    }
+    return result.sort((a, b) => {
+      if (a.data !== b.data) return a.data.localeCompare(b.data);
+      return a.nome.localeCompare(b.nome, 'pt-BR');
+    });
+  }
+
+  public saveAgendamento(
+    agData: Partial<AgendamentoPericia>,
+    actorEmail: string,
+    actorRole: 'admin' | 'operator'
+  ): AgendamentoPericia {
+    if (!this.data.agendamentos || !Array.isArray(this.data.agendamentos)) {
+      this.data.agendamentos = [];
+    }
+    const cleanData = String(agData.data || '').trim().slice(0, 10);
+    const rawMatricula = String(agData.matricula || '').trim();
+
+    if (!cleanData || !/^\d{4}-\d{2}-\d{2}$/.test(cleanData)) {
+      throw new Error('A data do agendamento é obrigatória (formato válido).');
+    }
+    const todayISO = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Fortaleza',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    if (cleanData < todayISO) {
+      throw new Error('Não é permitido agendar perícia para uma data passada. Selecione a data de hoje ou uma data futura.');
+    }
+    if (!rawMatricula) {
+      throw new Error('Selecione um servidor cadastrado (matrícula obrigatória) para realizar o agendamento.');
+    }
+
+    const formattedMatricula = formatarMatricula(rawMatricula);
+    const emp = (this.data.employees || []).find(
+      e => formatarMatricula(e.matricula) === formattedMatricula || e.matricula.toUpperCase() === rawMatricula.toUpperCase()
+    );
+    if (!emp) {
+      throw new Error(`Servidor com matrícula "${rawMatricula}" não encontrado no cadastro oficial.`);
+    }
+
+    const cleanMatricula = emp.matricula.trim().slice(0, 30);
+    const cleanNome = String(emp.nome || '').trim().slice(0, 200);
+    const cleanSecretaria = String(emp.secretaria || '').trim().slice(0, 200);
+
+    const now = new Date().toISOString();
+    const existingIndex = agData.id
+      ? this.data.agendamentos.findIndex(a => String(a.id) === String(agData.id))
+      : -1;
+
+    if (existingIndex >= 0) {
+      const existing = this.data.agendamentos[existingIndex];
+      const updated: AgendamentoPericia = {
+        ...existing,
+        data: cleanData,
+        matricula: cleanMatricula,
+        nome: cleanNome,
+        secretaria: cleanSecretaria,
+        updated_at: now,
+      };
+      this.data.agendamentos[existingIndex] = updated;
+      this.addAuditLog({
+        entity_type: 'agendamento',
+        entity_id: updated.id,
+        action: 'UPDATE',
+        details: `Agendamento de perícia atualizado: ${updated.nome} (Matrícula ${updated.matricula}) em ${updated.data}.`,
+        changed_by: actorEmail,
+        user_role: actorRole,
+      });
+      this.saveToDisk(this.data);
+      return updated;
+    } else {
+      const newId = agData.id
+        ? String(agData.id).trim()
+        : `ag_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+      const created: AgendamentoPericia = {
+        id: newId,
+        data: cleanData,
+        matricula: cleanMatricula,
+        nome: cleanNome,
+        secretaria: cleanSecretaria,
+        created_at: now,
+        updated_at: now,
+        created_by: actorEmail || 'Sistema',
+      };
+      this.data.agendamentos.push(created);
+      this.addAuditLog({
+        entity_type: 'agendamento',
+        entity_id: created.id,
+        action: 'CREATE',
+        details: `Agendamento de perícia cadastrado para servidor: ${created.nome} (Matrícula ${created.matricula}) em ${created.data}.`,
+        changed_by: actorEmail,
+        user_role: actorRole,
+      });
+      this.saveToDisk(this.data);
+      return created;
+    }
+  }
+
+  public deleteAgendamento(id: string, actorEmail: string, actorRole: 'admin' | 'operator'): boolean {
+    if (!this.data.agendamentos || !Array.isArray(this.data.agendamentos)) {
+      return false;
+    }
+    const index = this.data.agendamentos.findIndex(a => String(a.id) === String(id));
+    if (index < 0) return false;
+    const removed = this.data.agendamentos[index];
+    this.data.agendamentos.splice(index, 1);
+    this.addAuditLog({
+      entity_type: 'agendamento',
+      entity_id: removed.id,
+      action: 'DELETE',
+      details: `Agendamento de perícia removido: ${removed.nome} (${removed.data}).`,
+      changed_by: actorEmail,
+      user_role: actorRole,
+    });
+    this.saveToDisk(this.data);
+    return true;
   }
 
   public getMetrics(): DashboardMetrics {

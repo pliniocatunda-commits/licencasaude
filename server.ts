@@ -659,6 +659,57 @@ async function startServer() {
     }
   });
 
+  // Agendamentos de Perícias CRUD
+  app.get('/api/agendamentos', (req: Request, res: Response) => {
+    try {
+      const { search, data } = req.query as { search?: string; data?: string };
+      const list = getTenantDb(req).getAgendamentos(search, data);
+      res.json({ success: true, data: list, count: list.length });
+    } catch (error) {
+      res.status(500).json({ success: false, message: (error as Error).message });
+    }
+  });
+
+  app.post('/api/agendamentos', (req: Request, res: Response) => {
+    try {
+      const { actorEmail, actorRole } = getActor(req);
+      const { data, matricula, nome, secretaria, id } = req.body;
+      if (!data || !matricula) {
+        return res.status(400).json({ success: false, message: 'Data do agendamento e matrícula do servidor são obrigatórios.' });
+      }
+      const saved = getTenantDb(req).saveAgendamento({ id, data, matricula, nome, secretaria }, actorEmail, actorRole);
+      res.status(201).json({ success: true, data: saved });
+    } catch (error) {
+      res.status(400).json({ success: false, message: (error as Error).message });
+    }
+  });
+
+  app.put('/api/agendamentos/:id', (req: Request, res: Response) => {
+    try {
+      const { actorEmail, actorRole } = getActor(req);
+      const agId = decodeURIComponent(req.params.id);
+      const { data, matricula, nome, secretaria } = req.body;
+      const saved = getTenantDb(req).saveAgendamento({ id: agId, data, matricula, nome, secretaria }, actorEmail, actorRole);
+      res.json({ success: true, data: saved });
+    } catch (error) {
+      res.status(400).json({ success: false, message: (error as Error).message });
+    }
+  });
+
+  app.delete('/api/agendamentos/:id', (req: Request, res: Response) => {
+    try {
+      const { actorEmail, actorRole } = getActor(req);
+      const agId = decodeURIComponent(req.params.id);
+      const ok = getTenantDb(req).deleteAgendamento(agId, actorEmail, actorRole);
+      if (!ok) {
+        return res.status(404).json({ success: false, message: 'Agendamento não encontrado.' });
+      }
+      res.json({ success: true, message: 'Agendamento excluído com sucesso.' });
+    } catch (error) {
+      res.status(400).json({ success: false, message: (error as Error).message });
+    }
+  });
+
   // Auth endpoint for Google Master and corporate operators
   app.post('/api/auth/login', (req: Request, res: Response) => {
     try {

@@ -1,19 +1,20 @@
 import React, { useMemo } from 'react';
-import { DashboardMetrics, Occurrence } from '../types/index.ts';
+import { AgendamentoPericia, DashboardMetrics, Occurrence } from '../types/index.ts';
 import { formatarDataBR, calcularDiasPagos, isPrevisaoRetornoEmAtraso, calcularDiasAtraso } from '../utils/validation.ts';
 import { useAppTheme } from '../context/ThemeContext.tsx';
+import { AgendamentosMiniCalendar } from './AgendamentosMiniCalendar.tsx';
 import { 
   Users, 
   HeartPulse, 
   RefreshCw, 
   CalendarClock, 
+  CalendarDays,
   Building2, 
   ArrowRight, 
   AlertCircle,
   Clock,
   CheckCircle2,
   FileText,
-  UserPlus,
   PlusCircle,
   FileSpreadsheet,
   Baby,
@@ -27,18 +28,21 @@ export interface DashboardNavigationFilter {
   secretaria?: string;
   employeeStatus?: string;
   search?: string;
+  agendamentoDate?: string;
 }
 
 interface DashboardViewProps {
   metrics: DashboardMetrics | null;
   occurrences?: Occurrence[];
+  agendamentos?: AgendamentoPericia[];
   loading: boolean;
   onNavigateTab: (
-    tab: 'dashboard' | 'employees' | 'secretarias' | 'doctors' | 'occurrences' | 'audit' | 'users',
+    tab: 'dashboard' | 'employees' | 'secretarias' | 'doctors' | 'agendamentos' | 'occurrences' | 'audit' | 'users',
     filter?: DashboardNavigationFilter
   ) => void;
   onOpenNewOccurrence: (preselectedMatricula?: string) => void;
   onOpenNewEmployee: () => void;
+  onOpenNewAgendamento?: () => void;
   onOpenProrrogar: (occ: Occurrence) => void;
   onOpenConcluir: (occ: Occurrence) => void;
   onViewOccurrence: (occ: Occurrence) => void;
@@ -48,10 +52,11 @@ interface DashboardViewProps {
 export const DashboardView: React.FC<DashboardViewProps> = ({
   metrics,
   occurrences = [],
+  agendamentos = [],
   loading,
   onNavigateTab,
   onOpenNewOccurrence,
-  onOpenNewEmployee,
+  onOpenNewAgendamento,
   onOpenProrrogar,
   onOpenConcluir,
   onViewOccurrence,
@@ -157,48 +162,57 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   return (
     <div className="space-y-8">
       {/* Welcome & Context Banner no Azul Institucional IPME */}
-      <div className={`${themeConfig.heroBannerClass} rounded-2xl p-5 sm:p-6 text-white border ${themeConfig.heroBannerBorderClass} shadow-md`}>
+      <div className={`${themeConfig.heroBannerClass} rounded-2xl px-5 py-3.5 sm:px-6 sm:py-4 text-white border ${themeConfig.heroBannerBorderClass} shadow-md`}>
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-blue-200 uppercase tracking-wider">
-              <span>Gestão Previdenciária Municipal</span>
-              <span>·</span>
-              <span>Exercício 2026</span>
+          <div className="flex-1 min-w-0 space-y-2.5">
+            <div>
+              <div className="flex items-center gap-2 text-[11px] font-semibold text-blue-200 uppercase tracking-wider">
+                <span>Gestão Previdenciária Municipal</span>
+                <span>·</span>
+                <span>Exercício 2026</span>
+              </div>
+              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-white mt-0.5">
+                Controle de Licenças Médicas & Readaptações
+              </h1>
+              <p className="text-xs text-blue-100/90 mt-0.5 max-w-2xl">
+                Central oficial do IPME para acompanhamento pericial de servidores da Prefeitura Municipal de Eusébio, histórico pericial e controle temporal de afastamentos.
+              </p>
             </div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white mt-1">
-              Controle de Licenças Médicas & Readaptações
-            </h1>
-            <p className="text-xs sm:text-sm text-blue-100/90 mt-1 max-w-2xl">
-              Central oficial do IPME para acompanhamento pericial de servidores da Prefeitura Municipal de Eusébio, histórico pericial e controle temporal de afastamentos.
-            </p>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {onOpenExecutiveReport && (
+                <button
+                  onClick={onOpenExecutiveReport}
+                  className="px-3.5 py-1.5 sm:py-2 bg-[#2B5485] hover:bg-[#1E426D] text-white border border-[#5D8BBE]/80 rounded-lg text-xs font-semibold shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  title="Emitir Relatório Gerencial de Licenças & Readaptações em formato PDF Paisagem"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-blue-100" />
+                  <span>Relatório Executivo PDF</span>
+                </button>
+              )}
+              <button
+                onClick={() => onOpenNewOccurrence()}
+                className="px-3.5 py-1.5 sm:py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <PlusCircle className="w-3.5 h-3.5" />
+                <span>Registrar Afastamento</span>
+              </button>
+              <button
+                onClick={() => onOpenNewAgendamento ? onOpenNewAgendamento() : onNavigateTab('agendamentos')}
+                className="px-3.5 py-1.5 sm:py-2 bg-white/15 hover:bg-white/25 text-white border border-white/30 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer backdrop-blur-xs whitespace-nowrap"
+                title="Cadastrar novo agendamento de perícia"
+              >
+                <CalendarDays className="w-3.5 h-3.5 text-blue-200" />
+                <span>Agendamento</span>
+              </button>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-            {onOpenExecutiveReport && (
-              <button
-                onClick={onOpenExecutiveReport}
-                className="px-3.5 sm:px-4 py-2 sm:py-2.5 bg-[#2B5485] hover:bg-[#1E426D] text-white border border-[#5D8BBE]/80 rounded-lg text-xs font-semibold shadow-xs transition-colors flex items-center gap-2 cursor-pointer whitespace-nowrap"
-                title="Emitir Relatório Gerencial de Licenças & Readaptações em formato PDF Paisagem"
-              >
-                <FileSpreadsheet className="w-4 h-4 text-blue-100" />
-                <span>Relatório Executivo PDF</span>
-              </button>
-            )}
-            <button
-              onClick={() => onOpenNewOccurrence()}
-              className="px-3.5 sm:px-4 py-2 sm:py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors flex items-center gap-2 cursor-pointer whitespace-nowrap"
-            >
-              <PlusCircle className="w-4 h-4" />
-              <span>Registrar Afastamento</span>
-            </button>
-            <button
-              onClick={onOpenNewEmployee}
-              className="px-3.5 sm:px-4 py-2 sm:py-2.5 bg-white/15 hover:bg-white/25 text-white border border-white/30 rounded-lg text-xs font-semibold transition-colors flex items-center gap-2 cursor-pointer backdrop-blur-xs whitespace-nowrap"
-            >
-              <UserPlus className="w-4 h-4 text-blue-200" />
-              <span>Novo Servidor</span>
-            </button>
-          </div>
+          <AgendamentosMiniCalendar
+            agendamentos={agendamentos}
+            onSelectDate={dateISO => onNavigateTab('agendamentos', { agendamentoDate: dateISO })}
+            onOpenAgenda={() => onNavigateTab('agendamentos')}
+          />
         </div>
       </div>
 

@@ -88,7 +88,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "description": "ID único do evento de auditoria" },
-        "entity_type": { "type": "string", "enum": ["employee", "occurrence", "user", "secretaria", "doctor", "settings"], "description": "Tipo de entidade alterada" },
+        "entity_type": { "type": "string", "enum": ["employee", "occurrence", "user", "secretaria", "doctor", "agendamento", "settings"], "description": "Tipo de entidade alterada" },
         "entity_id": { "type": "string", "description": "Identificador da entidade alterada" },
         "action": { "type": "string", "description": "Ação executada" },
         "details": { "type": "string", "description": "Descrição detalhada da ação" },
@@ -132,6 +132,22 @@
         "descricao": { "type": "string", "description": "Descrição da partição" }
       },
       "required": ["id", "nome", "sigla", "ambiente", "ativo"]
+    },
+    "AgendamentoPericia": {
+      "title": "AgendamentoPericia",
+      "description": "Registro de agendamento de perícia médica vinculado ao cadastro oficial de servidores.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 100, "pattern": "^[a-zA-Z0-9_\\-]+$", "description": "Identificador único do agendamento" },
+        "data": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "Data do agendamento (YYYY-MM-DD)" },
+        "matricula": { "type": "string", "minLength": 1, "maxLength": 30, "description": "Matrícula oficial do servidor cadastrado" },
+        "nome": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Nome do servidor agendado" },
+        "secretaria": { "type": "string", "maxLength": 200, "description": "Secretaria/órgão de lotação do servidor" },
+        "created_at": { "type": "string", "maxLength": 64, "description": "Timestamp ISO de criação" },
+        "updated_at": { "type": "string", "maxLength": 64, "description": "Timestamp ISO de atualização" },
+        "created_by": { "type": "string", "maxLength": 200, "description": "Usuário que realizou o agendamento" }
+      },
+      "required": ["id", "data", "nome"]
     }
   },
   "firestore": {
@@ -162,6 +178,10 @@
     "/tenants/{tenantId}/users/{userId}": {
       "schema": { "$ref": "#/entities/AppUser" },
       "description": "Operadores e usuários credenciados vinculados ao cliente/tenant."
+    },
+    "/tenants/{tenantId}/agendamentos/{agendamentoId}": {
+      "schema": { "$ref": "#/entities/AgendamentoPericia" },
+      "description": "Agendamentos de perícias médicas isolados por cliente/tenant."
     },
     "/employees/{matricula}": {
       "schema": { "$ref": "#/entities/Employee" },

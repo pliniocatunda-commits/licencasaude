@@ -27,13 +27,14 @@ import {
   Database,
   FlaskConical,
   ShieldAlert,
-  Cloud
+  Cloud,
+  CalendarDays
 } from 'lucide-react';
 
 interface HeaderProps {
   currentUser: AppUser;
-  activeTab: 'dashboard' | 'employees' | 'secretarias' | 'doctors' | 'occurrences' | 'audit' | 'users';
-  setActiveTab: (tab: 'dashboard' | 'employees' | 'secretarias' | 'doctors' | 'occurrences' | 'audit' | 'users') => void;
+  activeTab: 'dashboard' | 'employees' | 'secretarias' | 'doctors' | 'agendamentos' | 'occurrences' | 'audit' | 'users';
+  setActiveTab: (tab: 'dashboard' | 'employees' | 'secretarias' | 'doctors' | 'agendamentos' | 'occurrences' | 'audit' | 'users') => void;
   onOpenNewOccurrence: () => void;
   onOpenNewEmployee: () => void;
   onOpenExecutiveReport?: () => void;
@@ -118,13 +119,14 @@ export const Header: React.FC<HeaderProps> = ({
     };
   }, []);
 
-  const isCadastrosActive = ['employees', 'secretarias', 'doctors', 'users'].includes(activeTab);
+  const isCadastrosActive = ['employees', 'secretarias', 'doctors', 'agendamentos', 'users'].includes(activeTab);
   const isLicencasActive = activeTab === 'occurrences';
 
   const getActiveCadastroLabel = () => {
     if (activeTab === 'employees') return 'Servidores';
     if (activeTab === 'secretarias') return 'Secretarias';
     if (activeTab === 'doctors') return 'Médicos';
+    if (activeTab === 'agendamentos') return 'Agendamentos';
     if (activeTab === 'users') return 'Operadores';
     return null;
   };
@@ -462,7 +464,34 @@ export const Header: React.FC<HeaderProps> = ({
                     </div>
                   </button>
 
-                  {/* 4. Operadores & Acessos (Admin Master) */}
+                  {/* 4. Agendamentos de Perícias */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('agendamentos');
+                      setCadastrosDropdownOpen(false);
+                    }}
+                    className={`w-full text-left px-3 py-2 flex items-center gap-3 transition-colors cursor-pointer ${
+                      activeTab === 'agendamentos'
+                        ? 'bg-white/20 text-white font-semibold'
+                        : 'text-white/85 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    <div className="w-8 h-8 rounded-lg bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-indigo-300 shrink-0">
+                      <CalendarDays className="w-4 h-4" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-xs font-semibold text-white flex items-center justify-between">
+                        <span>Agendamentos de Perícias</span>
+                        {activeTab === 'agendamentos' && <span className="w-1.5 h-1.5 rounded-full bg-indigo-300"></span>}
+                      </div>
+                      <p className="text-[10px] text-blue-100/70 truncate">
+                        Agenda de perícias médicas
+                      </p>
+                    </div>
+                  </button>
+
+                  {/* 5. Operadores & Acessos (Admin Master) */}
                   {currentUser.role === 'admin' && (
                     <button
                       type="button"

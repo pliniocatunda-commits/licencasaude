@@ -148,6 +148,7 @@ export const AuditTrailView: React.FC<AuditTrailViewProps> = ({
               <option value="ALL">Todas as Entidades do Sistema</option>
               <option value="occurrence">Afastamentos (Licenças & Readaptações)</option>
               <option value="employee">Servidores Ativos</option>
+              <option value="agendamento">Agendamentos de Perícias</option>
               <option value="user">Usuários e Permissões</option>
             </select>
           </div>
@@ -201,9 +202,17 @@ export const AuditTrailView: React.FC<AuditTrailViewProps> = ({
                             ? 'bg-amber-100 text-amber-800' 
                             : log.entity_type === 'employee'
                             ? 'bg-sky-100 text-sky-800'
+                            : log.entity_type === 'agendamento'
+                            ? 'bg-indigo-100 text-indigo-800'
                             : 'bg-purple-100 text-purple-800'
                         }`}>
-                          {log.entity_type === 'occurrence' ? 'Licença/Readaptação' : log.entity_type === 'employee' ? 'Servidor' : 'Usuário'}
+                          {log.entity_type === 'occurrence'
+                            ? 'Licença/Readaptação'
+                            : log.entity_type === 'employee'
+                            ? 'Servidor'
+                            : log.entity_type === 'agendamento'
+                            ? 'Agendamento'
+                            : 'Usuário'}
                         </span>
                       </td>
 

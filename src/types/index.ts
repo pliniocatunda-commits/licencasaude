@@ -116,9 +116,20 @@ export interface Occurrence {
   created_by: string;
 }
 
+export interface AgendamentoPericia {
+  id: string;
+  data: string; // YYYY-MM-DD
+  matricula?: string; // Vínculo obrigatório com o cadastro oficial de servidores
+  nome: string;
+  secretaria?: string;
+  created_at: string;
+  updated_at: string;
+  created_by: string;
+}
+
 export interface AuditLog {
   id: string;
-  entity_type: 'employee' | 'occurrence' | 'user' | 'secretaria' | 'doctor';
+  entity_type: 'employee' | 'occurrence' | 'user' | 'secretaria' | 'doctor' | 'agendamento';
   entity_id: string;
   action: 'CREATE' | 'UPDATE' | 'DELETE' | 'PRORROGAR' | 'CONCLUIR' | 'CANCELAR' | 'CONVERTER_DEFINITIVA' | 'CONVERTER_PERMANENTE' | 'ARQUIVAR' | 'RETORNO_TRABALHO';
   details: string;

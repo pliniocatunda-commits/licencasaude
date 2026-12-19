@@ -1,4 +1,4 @@
-import { Employee, Occurrence, AuditLog, AppUser, DashboardMetrics, Secretaria, Doctor, TenantInfo } from '../types/index.ts';
+import { Employee, Occurrence, AuditLog, AppUser, DashboardMetrics, Secretaria, Doctor, TenantInfo, AgendamentoPericia } from '../types/index.ts';
 import { clientDb } from './localDatabase.ts';
 import { signOutGoogle } from './googleAuth.ts';
 import { firestoreService } from './firestore.ts';
@@ -650,6 +650,84 @@ class ApiService {
       },
       () => clientDb.setDoctorDiretor(idOrCrm, this.actorEmail, this.actorRole)
     );
+  }
+
+  // --- Agendamentos de Perícias ---
+  public async getAgendamentos(): Promise<AgendamentoPericia[]> {
+    const tid = this.getActiveTenantId();
+    return this.request(
+      '/api/agendamentos',
+      { method: 'GET' },
+      async () => {
+        try {
+          const cloudAgs = await firestoreService.getAgendamentos(tid);
+          if (cloudAgs && Array.isArray(cloudAgs)) {
+            clientDb.syncAgendamentos(cloudAgs);
+            return clientDb.getAgendamentos();
+          }
+        } catch (e) {
+          console.warn('[API] Falha ao ler agendamentos do Firestore:', e);
+        }
+        return clientDb.getAgendamentos();
+      }
+    );
+  }
+
+  public async createAgendamento(ag: Partial<AgendamentoPericia>): Promise<AgendamentoPericia> {
+    const tid = this.getActiveTenantId();
+    const created = await this.request(
+      '/api/agendamentos',
+      {
+        method: 'POST',
+        body: JSON.stringify({ ...ag, actorEmail: this.actorEmail, actorRole: this.actorRole }),
+      },
+      () => clientDb.saveAgendamento(ag, this.actorEmail, this.actorRole)
+    );
+    if (created) {
+      clientDb.upsertAgendamento(created);
+      firestoreService.saveAgendamento(created, tid).catch(err => {
+        console.warn('[Firestore] Erro ao salvar agendamento na nuvem:', err);
+      });
+    }
+    return created;
+  }
+
+  public async updateAgendamento(id: string, ag: Partial<AgendamentoPericia>): Promise<AgendamentoPericia> {
+    const tid = this.getActiveTenantId();
+    const updated = await this.request(
+      `/api/agendamentos/${encodeURIComponent(id)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ ...ag, actorEmail: this.actorEmail, actorRole: this.actorRole }),
+      },
+      () => clientDb.saveAgendamento({ ...ag, id }, this.actorEmail, this.actorRole)
+    );
+    if (updated) {
+      clientDb.upsertAgendamento(updated);
+      firestoreService.saveAgendamento(updated, tid).catch(err => {
+        console.warn('[Firestore] Erro ao atualizar agendamento na nuvem:', err);
+      });
+    }
+    return updated;
+  }
+
+  public async deleteAgendamento(id: string): Promise<boolean> {
+    const tid = this.getActiveTenantId();
+    const deleted = await this.request(
+      `/api/agendamentos/${encodeURIComponent(id)}`,
+      {
+        method: 'DELETE',
+        body: JSON.stringify({ actorEmail: this.actorEmail, actorRole: this.actorRole }),
+      },
+      () => clientDb.deleteAgendamento(id, this.actorEmail, this.actorRole)
+    );
+    if (deleted) {
+      clientDb.removeAgendamento(id);
+      firestoreService.deleteAgendamento(id, tid).catch(err => {
+        console.warn('[Firestore] Erro ao excluir agendamento na nuvem:', err);
+      });
+    }
+    return deleted;
   }
 
   // --- Audit Trail ---

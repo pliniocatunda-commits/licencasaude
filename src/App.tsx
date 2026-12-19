@@ -6,7 +6,8 @@ import {
   AppUser, 
   DashboardMetrics,
   Secretaria,
-  Doctor
+  Doctor,
+  AgendamentoPericia
 } from './types/index.ts';
 import { api } from './services/api.ts';
 import { firestoreService } from './services/firestore.ts';
@@ -15,6 +16,7 @@ import { DashboardView } from './components/DashboardView.tsx';
 import { EmployeesView } from './components/EmployeesView.tsx';
 import { SecretariasView } from './components/SecretariasView.tsx';
 import { DoctorsView } from './components/DoctorsView.tsx';
+import { AgendamentosView } from './components/AgendamentosView.tsx';
 import { OccurrencesView } from './components/OccurrencesView.tsx';
 import { AuditTrailView } from './components/AuditTrailView.tsx';
 import { UsersView } from './components/UsersView.tsx';
@@ -23,6 +25,7 @@ import { EmployeeDetailModal } from './components/EmployeeDetailModal.tsx';
 import { ProrrogacoesHistoryModal } from './components/ProrrogacoesHistoryModal.tsx';
 import { SecretariaModal } from './components/SecretariaModal.tsx';
 import { DoctorModal } from './components/DoctorModal.tsx';
+import { AgendamentoModal } from './components/AgendamentoModal.tsx';
 import { OccurrenceModal } from './components/OccurrenceModal.tsx';
 import { 
   ProrrogarModal, 
@@ -58,7 +61,7 @@ export default function App() {
   const [cloudDatabaseModalOpen, setCloudDatabaseModalOpen] = useState(false);
   const [cloudOccurrencesCount, setCloudOccurrencesCount] = useState<number | null>(null);
   const [cloudSyncBannerDismissed, setCloudSyncBannerDismissed] = useState(false);
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'employees' | 'secretarias' | 'doctors' | 'occurrences' | 'audit' | 'users'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'employees' | 'secretarias' | 'doctors' | 'agendamentos' | 'occurrences' | 'audit' | 'users'>('dashboard');
 
 
   // Core Data States
@@ -66,6 +69,7 @@ export default function App() {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [secretarias, setSecretarias] = useState<Secretaria[]>([]);
   const [doctors, setDoctors] = useState<Doctor[]>([]);
+  const [agendamentos, setAgendamentos] = useState<AgendamentoPericia[]>([]);
   const [occurrences, setOccurrences] = useState<Occurrence[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [users, setUsers] = useState<AppUser[]>([]);
@@ -82,15 +86,17 @@ export default function App() {
   const [initialTipoFilterForOccurrences, setInitialTipoFilterForOccurrences] = useState<string | undefined>(undefined);
   const [initialStatusFilterForOccurrences, setInitialStatusFilterForOccurrences] = useState<string | undefined>(undefined);
   const [initialSearchTermForOccurrences, setInitialSearchTermForOccurrences] = useState<string | undefined>(undefined);
+  const [initialDateFilterForAgendamentos, setInitialDateFilterForAgendamentos] = useState<string | undefined>(undefined);
 
   const handleNavigateFromDashboard = (
-    tab: 'dashboard' | 'employees' | 'secretarias' | 'doctors' | 'occurrences' | 'audit' | 'users',
+    tab: 'dashboard' | 'employees' | 'secretarias' | 'doctors' | 'agendamentos' | 'occurrences' | 'audit' | 'users',
     filter?: {
       tipo?: string;
       status?: string;
       secretaria?: string;
       employeeStatus?: string;
       search?: string;
+      agendamentoDate?: string;
     }
   ) => {
     if (tab === 'occurrences') {
@@ -104,12 +110,17 @@ export default function App() {
       if (filter?.employeeStatus !== undefined) {
         setInitialStatusFilterForEmployees(filter.employeeStatus);
       }
+    } else if (tab === 'agendamentos') {
+      setInitialDateFilterForAgendamentos(filter?.agendamentoDate ?? '');
     }
     setActiveTab(tab);
   };
 
   const [doctorModalOpen, setDoctorModalOpen] = useState(false);
   const [selectedDoctorForEdit, setSelectedDoctorForEdit] = useState<Doctor | null>(null);
+
+  const [agendamentoModalOpen, setAgendamentoModalOpen] = useState(false);
+  const [selectedAgendamentoForEdit, setSelectedAgendamentoForEdit] = useState<AgendamentoPericia | null>(null);
 
   const [employeeDetailModalOpen, setEmployeeDetailModalOpen] = useState(false);
   const [selectedEmployeeForDetail, setSelectedEmployeeForDetail] = useState<(Employee & { history?: Occurrence[] }) | null>(null);
@@ -156,11 +167,12 @@ export default function App() {
   const loadAllData = useCallback(async () => {
     try {
       setLoading(true);
-      const [m, emps, secs, docs, occs, logs, usrs] = await Promise.all([
+      const [m, emps, secs, docs, ags, occs, logs, usrs] = await Promise.all([
         api.getStats(),
         api.getEmployees(),
         api.getSecretarias(),
         api.getDoctors(),
+        api.getAgendamentos(),
         api.getOccurrences(),
         api.getAuditLogs(),
         api.getUsers(),
@@ -169,6 +181,7 @@ export default function App() {
       setEmployees(emps);
       setSecretarias(secs);
       setDoctors(docs);
+      setAgendamentos(ags);
       setOccurrences(occs);
       setAuditLogs(logs);
       setUsers(usrs);
@@ -444,6 +457,44 @@ export default function App() {
       await loadAllData();
     } catch (err) {
       addToast('error', (err as Error).message || 'Erro ao definir médico diretor.');
+      throw err;
+    }
+  };
+
+  // Agendamento de Perícia Handlers
+  const handleOpenNewAgendamento = () => {
+    setSelectedAgendamentoForEdit(null);
+    setAgendamentoModalOpen(true);
+  };
+
+  const handleOpenEditAgendamento = (ag: AgendamentoPericia) => {
+    setSelectedAgendamentoForEdit(ag);
+    setAgendamentoModalOpen(true);
+  };
+
+  const handleSaveAgendamento = async (agData: Partial<AgendamentoPericia>) => {
+    try {
+      if (selectedAgendamentoForEdit) {
+        await api.updateAgendamento(selectedAgendamentoForEdit.id, agData);
+        addToast('success', `Agendamento de ${agData.nome} atualizado com sucesso.`);
+      } else {
+        const created = await api.createAgendamento(agData);
+        addToast('success', `Agendamento de ${created.nome} cadastrado com sucesso.`);
+      }
+      await loadAllData();
+    } catch (err) {
+      addToast('error', (err as Error).message || 'Erro ao salvar agendamento.');
+      throw err;
+    }
+  };
+
+  const handleDeleteAgendamento = async (id: string) => {
+    try {
+      await api.deleteAgendamento(id);
+      addToast('success', 'Agendamento excluído com sucesso.');
+      await loadAllData();
+    } catch (err) {
+      addToast('error', (err as Error).message || 'Erro ao excluir agendamento.');
       throw err;
     }
   };
@@ -810,10 +861,12 @@ export default function App() {
           <DashboardView
             metrics={metrics}
             occurrences={occurrences}
+            agendamentos={agendamentos}
             loading={loading}
             onNavigateTab={handleNavigateFromDashboard}
             onOpenNewOccurrence={handleOpenNewOccurrence}
             onOpenNewEmployee={handleOpenNewEmployee}
+            onOpenNewAgendamento={handleOpenNewAgendamento}
             onOpenProrrogar={handleOpenProrrogar}
             onOpenConcluir={handleOpenConcluir}
             onViewOccurrence={handlePrintOccurrence}
@@ -866,6 +919,19 @@ export default function App() {
             onDeleteDoctor={handleDeleteDoctor}
             onToggleStatusDoctor={handleToggleStatusDoctor}
             onSetDiretorDoctor={handleSetDiretorDoctor}
+          />
+        )}
+
+        {activeTab === 'agendamentos' && (
+          <AgendamentosView
+            agendamentos={agendamentos}
+            employees={employees}
+            onRefresh={loadAllData}
+            onOpenNewAgendamento={handleOpenNewAgendamento}
+            onEditAgendamento={handleOpenEditAgendamento}
+            onDeleteAgendamento={handleDeleteAgendamento}
+            initialDateFilter={initialDateFilterForAgendamentos}
+            onClearInitialDateFilter={() => setInitialDateFilterForAgendamentos(undefined)}
           />
         )}
 
@@ -979,6 +1045,14 @@ export default function App() {
         onClose={() => setDoctorModalOpen(false)}
         onSave={handleSaveDoctor}
         initialDoctor={selectedDoctorForEdit}
+      />
+
+      <AgendamentoModal
+        isOpen={agendamentoModalOpen}
+        onClose={() => setAgendamentoModalOpen(false)}
+        onSave={handleSaveAgendamento}
+        employees={employees}
+        initialAgendamento={selectedAgendamentoForEdit}
       />
 
       <OccurrenceModal

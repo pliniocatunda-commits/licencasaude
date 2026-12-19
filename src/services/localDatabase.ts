@@ -1,4 +1,4 @@
-import { Employee, Occurrence, Secretaria, Doctor, AuditLog, AppUser, DashboardMetrics } from '../types/index.ts';
+import { Employee, Occurrence, Secretaria, Doctor, AuditLog, AppUser, DashboardMetrics, AgendamentoPericia } from '../types/index.ts';
 import { calcularDiasPagos, normalizeSecretaria, formatarMatricula, limparCaracteres, formatarCPF } from '../utils/validation.ts';
 import { parseServidoresCSV } from '../utils/csvImporter.ts';
 import eusebioOfficialData from '../data/tenants/ipme_eusebio.json';
@@ -12,6 +12,7 @@ export interface DatabaseSchema {
   doctors: Doctor[];
   users: AppUser[];
   audit_logs: AuditLog[];
+  agendamentos?: AgendamentoPericia[];
 }
 
 export const DEFAULT_IPME_USERS: AppUser[] = [
@@ -181,7 +182,7 @@ export class ClientDatabase {
     return JSON.parse(JSON.stringify(this.data));
   }
 
-  public syncFromCloud(emps?: Employee[], occs?: Occurrence[], docs?: Doctor[], secs?: Secretaria[], usrs?: AppUser[]) {
+  public syncFromCloud(emps?: Employee[], occs?: Occurrence[], docs?: Doctor[], secs?: Secretaria[], usrs?: AppUser[], ags?: AgendamentoPericia[]) {
     let changed = false;
     if (emps && emps.length > 0) {
       if (this.activeTenantId === 'ipme_eusebio') {
@@ -228,6 +229,10 @@ export class ClientDatabase {
       this.data.users = Array.from(userMap.values());
       changed = true;
     }
+    if (ags && Array.isArray(ags)) {
+      this.data.agendamentos = ags;
+      changed = true;
+    }
     if (changed) {
       this.saveToStorage(this.data);
     }
@@ -261,6 +266,7 @@ export class ClientDatabase {
       secretarias: imported.secretarias || this.data.secretarias || [],
       users: imported.users || this.data.users || [],
       audit_logs: imported.audit_logs || this.data.audit_logs || [],
+      agendamentos: imported.agendamentos || this.data.agendamentos || [],
     };
     this.saveToStorage(this.data);
     if (typeof window !== 'undefined') {
@@ -307,6 +313,7 @@ export class ClientDatabase {
             if (parsed.doctors && parsed.doctors.length > 0) full.doctors = parsed.doctors;
             if (parsed.secretarias && parsed.secretarias.length > 0) full.secretarias = parsed.secretarias;
             if (parsed.users && parsed.users.length > 0) full.users = parsed.users;
+            if (parsed.agendamentos && Array.isArray(parsed.agendamentos)) full.agendamentos = parsed.agendamentos;
             this.saveToStorage(full);
             return full;
           }
@@ -406,6 +413,9 @@ export class ClientDatabase {
             }
           }
 
+          if (!parsed.agendamentos || !Array.isArray(parsed.agendamentos)) {
+            parsed.agendamentos = [];
+          }
           return parsed;
         }
       }
@@ -457,7 +467,7 @@ export class ClientDatabase {
   }
 
   private addAudit(entry: {
-    entity_type: 'employee' | 'occurrence' | 'secretaria' | 'doctor' | 'user';
+    entity_type: 'employee' | 'occurrence' | 'secretaria' | 'doctor' | 'user' | 'agendamento';
     entity_id: string;
     action: AuditLog['action'];
     details: string;
@@ -1483,6 +1493,174 @@ export class ClientDatabase {
     });
     this.saveToStorage(this.data);
     return doc;
+  }
+
+  // --- Agendamentos de Perícias ---
+  public syncAgendamentos(ags: AgendamentoPericia[]): void {
+    this.data.agendamentos = Array.isArray(ags) ? ags : [];
+    this.saveToStorage(this.data);
+  }
+
+  public getAgendamentos(search?: string, dataFiltro?: string): AgendamentoPericia[] {
+    if (!this.data.agendamentos || !Array.isArray(this.data.agendamentos)) {
+      this.data.agendamentos = [];
+    }
+    let result = [...this.data.agendamentos];
+    if (dataFiltro) {
+      result = result.filter(a => a.data === dataFiltro);
+    }
+    if (search && search.trim()) {
+      const q = search.trim().toLowerCase();
+      const qDigits = q.replace(/\D/g, '');
+      result = result.filter(a => {
+        const mat = String(a.matricula || '').toLowerCase();
+        const matDigits = mat.replace(/\D/g, '');
+        return (
+          a.nome.toLowerCase().includes(q) ||
+          a.data.includes(q) ||
+          mat.includes(q) ||
+          (qDigits.length > 0 && matDigits.includes(qDigits)) ||
+          String(a.secretaria || '').toLowerCase().includes(q)
+        );
+      });
+    }
+    return result.sort((a, b) => {
+      if (a.data !== b.data) return a.data.localeCompare(b.data);
+      return a.nome.localeCompare(b.nome, 'pt-BR');
+    });
+  }
+
+  public saveAgendamento(
+    agData: Partial<AgendamentoPericia>,
+    actorEmail: string,
+    actorRole: 'admin' | 'operator'
+  ): AgendamentoPericia {
+    if (!this.data.agendamentos || !Array.isArray(this.data.agendamentos)) {
+      this.data.agendamentos = [];
+    }
+    const cleanData = String(agData.data || '').trim().slice(0, 10);
+    const rawMatricula = String(agData.matricula || '').trim();
+
+    if (!cleanData || !/^\d{4}-\d{2}-\d{2}$/.test(cleanData)) {
+      throw new Error('A data do agendamento é obrigatória (formato válido).');
+    }
+    const nowDate = new Date();
+    const todayISO = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${String(nowDate.getDate()).padStart(2, '0')}`;
+    if (cleanData < todayISO) {
+      throw new Error('Não é permitido agendar perícia para uma data passada. Selecione a data de hoje ou uma data futura.');
+    }
+    if (!rawMatricula) {
+      throw new Error('Selecione um servidor cadastrado (matrícula obrigatória) para realizar o agendamento.');
+    }
+
+    const formattedMatricula = formatarMatricula(rawMatricula);
+    const emp = (this.data.employees || []).find(
+      e => formatarMatricula(e.matricula) === formattedMatricula || e.matricula.toUpperCase() === rawMatricula.toUpperCase()
+    );
+    if (!emp) {
+      throw new Error(`Servidor com matrícula "${rawMatricula}" não encontrado no cadastro oficial.`);
+    }
+
+    const cleanMatricula = emp.matricula.trim().slice(0, 30);
+    const cleanNome = String(emp.nome || '').trim().slice(0, 200);
+    const cleanSecretaria = String(emp.secretaria || '').trim().slice(0, 200);
+
+    const now = new Date().toISOString();
+    const existingIndex = agData.id
+      ? this.data.agendamentos.findIndex(a => String(a.id) === String(agData.id))
+      : -1;
+
+    if (existingIndex >= 0) {
+      const existing = this.data.agendamentos[existingIndex];
+      const updated: AgendamentoPericia = {
+        ...existing,
+        data: cleanData,
+        matricula: cleanMatricula,
+        nome: cleanNome,
+        secretaria: cleanSecretaria,
+        updated_at: now,
+      };
+      this.data.agendamentos[existingIndex] = updated;
+      this.addAudit({
+        entity_type: 'agendamento',
+        entity_id: updated.id,
+        action: 'UPDATE',
+        details: `Agendamento de perícia atualizado: ${updated.nome} (Matrícula ${updated.matricula}) em ${updated.data}.`,
+        changed_by: actorEmail,
+        user_role: actorRole,
+      });
+      this.saveToStorage(this.data);
+      return updated;
+    } else {
+      const newId = agData.id
+        ? String(agData.id).trim()
+        : `ag_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+      const created: AgendamentoPericia = {
+        id: newId,
+        data: cleanData,
+        matricula: cleanMatricula,
+        nome: cleanNome,
+        secretaria: cleanSecretaria,
+        created_at: now,
+        updated_at: now,
+        created_by: actorEmail || 'Sistema',
+      };
+      this.data.agendamentos.push(created);
+      this.addAudit({
+        entity_type: 'agendamento',
+        entity_id: created.id,
+        action: 'CREATE',
+        details: `Agendamento de perícia cadastrado para servidor: ${created.nome} (Matrícula ${created.matricula}) em ${created.data}.`,
+        changed_by: actorEmail,
+        user_role: actorRole,
+      });
+      this.saveToStorage(this.data);
+      return created;
+    }
+  }
+
+  public deleteAgendamento(id: string, actorEmail: string, actorRole: 'admin' | 'operator'): boolean {
+    if (!this.data.agendamentos || !Array.isArray(this.data.agendamentos)) {
+      return false;
+    }
+    const index = this.data.agendamentos.findIndex(a => String(a.id) === String(id));
+    if (index < 0) return false;
+    const removed = this.data.agendamentos[index];
+    this.data.agendamentos.splice(index, 1);
+    this.addAudit({
+      entity_type: 'agendamento',
+      entity_id: removed.id,
+      action: 'DELETE',
+      details: `Agendamento de perícia removido: ${removed.nome} (${removed.data}).`,
+      changed_by: actorEmail,
+      user_role: actorRole,
+    });
+    this.saveToStorage(this.data);
+    return true;
+  }
+
+  public upsertAgendamento(item: AgendamentoPericia): void {
+    if (!this.data.agendamentos || !Array.isArray(this.data.agendamentos)) {
+      this.data.agendamentos = [];
+    }
+    const idx = this.data.agendamentos.findIndex(a => String(a.id) === String(item.id));
+    if (idx >= 0) {
+      this.data.agendamentos[idx] = { ...this.data.agendamentos[idx], ...item };
+    } else {
+      this.data.agendamentos.push(item);
+    }
+    this.saveToStorage(this.data);
+  }
+
+  public removeAgendamento(id: string): void {
+    if (!this.data.agendamentos || !Array.isArray(this.data.agendamentos)) {
+      return;
+    }
+    const before = this.data.agendamentos.length;
+    this.data.agendamentos = this.data.agendamentos.filter(a => String(a.id) !== String(id));
+    if (this.data.agendamentos.length !== before) {
+      this.saveToStorage(this.data);
+    }
   }
 
   public clearOccurrences(actorEmail: string, actorRole: 'admin' | 'operator'): { deletedOccurrences: number } {
