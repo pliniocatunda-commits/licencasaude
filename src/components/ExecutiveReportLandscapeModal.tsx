@@ -540,6 +540,47 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
 
   if (!isOpen) return null;
 
+  // Coleta todo o CSS ativo (incluindo Tailwind) em ordem de cascata para garantir formatação fiel no PDF e na impressão
+  const collectActiveStyles = (): string => {
+    const chunks: string[] = [];
+    for (const sheet of Array.from(document.styleSheets)) {
+      try {
+        if (sheet.cssRules) {
+          for (const rule of Array.from(sheet.cssRules)) {
+            chunks.push(rule.cssText);
+          }
+        }
+      } catch {
+        // Ignora folhas externas com restrição CORS (ex: fontes externas)
+      }
+    }
+    return chunks.join('\n');
+  };
+
+  // Aguarda carregamento completo das imagens dentro de um container antes de capturar ou imprimir
+  const waitForImages = async (container: ParentNode, timeoutMs = 4000): Promise<void> => {
+    const imgs = Array.from(container.querySelectorAll('img'));
+    if (imgs.length === 0) return;
+    await Promise.all(
+      imgs.map(
+        img =>
+          new Promise<void>(resolve => {
+            if (img.complete && img.naturalWidth > 0) {
+              resolve();
+              return;
+            }
+            const timer = window.setTimeout(() => resolve(), timeoutMs);
+            const done = () => {
+              window.clearTimeout(timer);
+              resolve();
+            };
+            img.addEventListener('load', done, { once: true });
+            img.addEventListener('error', done, { once: true });
+          })
+      )
+    );
+  };
+
   // Geração e Download Direto do PDF em Formato Paisagem (A4 Landscape) com Paginação Pixel-Perfect sem cortes
   const handleDownloadPDF = async () => {
     const reportElement = document.getElementById('executive-report-landscape');
@@ -552,6 +593,13 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
     try {
       setIsGeneratingPDF(true);
       setStatusMessage('Processando documento e calculando quebra de páginas sem cortes...');
+
+      if (document.fonts?.ready) {
+        await document.fonts.ready;
+      }
+      await waitForImages(reportElement);
+
+      const collectedCss = collectActiveStyles();
 
       type BoxKind = 'header' | 'section-title' | 'thead' | 'sec-header' | 'row' | 'sec-subtotal' | 'tfoot' | 'signature' | 'block';
       interface MeasuredBox {
@@ -572,8 +620,8 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
 
       const targetWidth = 1280;
       const estimatedHeight = Math.max(reportElement.scrollHeight, reportElement.getBoundingClientRect().height, 1);
-      // Ajusta escala dinamicamente para não ultrapassar o limite máximo de altura do canvas do navegador
-      const maxSafeCanvasPx = 22000;
+      // Limite seguro de altura para evitar falha de alocação do canvas em relatórios muito extensos
+      const maxSafeCanvasPx = 16000;
       const renderScale =
         estimatedHeight * 2 <= maxSafeCanvasPx
           ? 2
@@ -588,12 +636,78 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
       const canvas = await html2canvas(reportElement, {
         scale: renderScale,
         useCORS: true,
+        allowTaint: false,
         logging: false,
         backgroundColor: '#ffffff',
         width: targetWidth,
         windowWidth: targetWidth,
-        onclone: (_clonedDoc, clonedEl) => {
-          // Força largura idêntica à captura para garantir 0% de desvio entre medidas DOM e pixels do canvas
+        scrollX: 0,
+        scrollY: 0,
+        onclone: async (clonedDoc, clonedEl) => {
+          // Garante <base> para resolver URLs relativas (logo, CSS, fontes) dentro do iframe about:blank
+          if (!clonedDoc.querySelector('base')) {
+            const baseEl = clonedDoc.createElement('base');
+            baseEl.href = `${window.location.origin}/`;
+            clonedDoc.head.prepend(baseEl);
+          }
+
+          // Garante resolução absoluta e dimensões seguras para imagens (evita logomarca gigante)
+          clonedEl.querySelectorAll('img').forEach(node => {
+            const img = node as HTMLImageElement;
+            const rawSrc = img.getAttribute('src') || '';
+            if (rawSrc && !rawSrc.startsWith('data:') && !rawSrc.startsWith('blob:')) {
+              try {
+                img.src = new URL(rawSrc, window.location.origin).href;
+              } catch {
+                // mantém src original
+              }
+            }
+            if (rawSrc.includes('logo-ipme')) {
+              img.style.width = '100%';
+              img.style.height = '100%';
+              img.style.maxWidth = '72px';
+              img.style.maxHeight = '72px';
+              img.style.objectFit = 'contain';
+              img.style.display = 'block';
+            }
+          });
+
+          // Remove cortes e scroll de wrappers ancestrais dentro do clone
+          let ancestor: HTMLElement | null = clonedEl.parentElement;
+          while (ancestor) {
+            ancestor.style.overflow = 'visible';
+            ancestor.style.maxHeight = 'none';
+            ancestor.scrollTop = 0;
+            ancestor.scrollLeft = 0;
+            ancestor = ancestor.parentElement;
+          }
+
+          // Verifica se o CSS do Tailwind realmente carregou no iframe clonado; se não, injeta todas as regras ativas
+          const clonedView = clonedDoc.defaultView;
+          const testThead = clonedEl.querySelector('table[data-pdf-table] thead') as HTMLElement | null;
+          const testLogoWrap = clonedEl.querySelector('img[src*="logo-ipme"]')?.parentElement as HTMLElement | null;
+          const theadBg = testThead && clonedView ? clonedView.getComputedStyle(testThead).backgroundColor : '';
+          const rootStyle = clonedView ? clonedView.getComputedStyle(clonedEl) : null;
+          const logoWidth = testLogoWrap ? testLogoWrap.getBoundingClientRect().width : 0;
+          const isTheadStyled = !testThead || (theadBg !== '' && theadBg !== 'rgba(0, 0, 0, 0)' && theadBg !== 'transparent');
+          const isFontStyled = !rootStyle || !rootStyle.fontFamily.toLowerCase().includes('times');
+          const isLogoSized = !testLogoWrap || (logoWidth > 0 && logoWidth <= 120);
+
+          if (collectedCss && (!isTheadStyled || !isFontStyled || !isLogoSized)) {
+            // Remove links locais duplicados que podem estar pendentes/bloqueados no about:blank
+            clonedDoc.querySelectorAll('link[rel="stylesheet"]').forEach(link => {
+              const href = link.getAttribute('href') || '';
+              if (href && (href.startsWith('/') || href.startsWith(window.location.origin))) {
+                link.remove();
+              }
+            });
+            const injected = clonedDoc.createElement('style');
+            injected.setAttribute('data-pdf-inline-css', 'true');
+            injected.textContent = collectedCss;
+            clonedDoc.head.appendChild(injected);
+          }
+
+          // Força largura idêntica à captura com respiro lateral limpo para garantir 0% de desvio entre medidas DOM e pixels
           clonedEl.style.width = `${targetWidth}px`;
           clonedEl.style.maxWidth = `${targetWidth}px`;
           clonedEl.style.minWidth = `${targetWidth}px`;
@@ -602,17 +716,22 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
           clonedEl.style.border = 'none';
           clonedEl.style.borderRadius = '0';
           clonedEl.style.boxShadow = 'none';
-          clonedEl.style.padding = '0';
+          clonedEl.style.padding = '16px 20px';
+          clonedEl.style.backgroundColor = '#ffffff';
           clonedEl.style.overflow = 'visible';
 
           // Remove cortes horizontais/verticais de wrappers com scroll
-          clonedEl.querySelectorAll('.overflow-x-auto, .overflow-hidden, .overflow-y-auto').forEach((node) => {
+          clonedEl.querySelectorAll('.overflow-x-auto, .overflow-hidden, .overflow-y-auto').forEach(node => {
             const el = node as HTMLElement;
             el.style.overflow = 'visible';
             el.style.maxHeight = 'none';
           });
 
-          // Garante reflow com a largura final antes de medir coordenadas
+          // Garante reflow síncrono com CSS + largura final antes de medir coordenadas
+          void clonedEl.offsetHeight;
+          await waitForImages(clonedEl, 2500);
+          void clonedEl.offsetHeight;
+
           const baseRect = clonedEl.getBoundingClientRect();
           clonedHeight = Math.max(baseRect.height, 1);
 
@@ -636,13 +755,13 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
           }
 
           // Títulos das partes (Parte I / Parte II)
-          clonedEl.querySelectorAll('[data-pdf-block="section-title"]').forEach((el) => {
+          clonedEl.querySelectorAll('[data-pdf-block="section-title"]').forEach(el => {
             const m = toRel(el);
             if (m.height > 0) boxes.push({ kind: 'section-title', ...m });
           });
 
           // Tabelas rastreadas para repetição de cabeçalho e quebra atômica por linha
-          clonedEl.querySelectorAll('table[data-pdf-table]').forEach((tableEl) => {
+          clonedEl.querySelectorAll('table[data-pdf-table]').forEach(tableEl => {
             const tableId = tableEl.getAttribute('data-pdf-table') || '';
             const tRect = toRel(tableEl);
             const theadEl = tableEl.querySelector('thead');
@@ -663,7 +782,7 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
               boxes.push({ kind: 'thead', tableId, ...thRect });
             }
 
-            tableEl.querySelectorAll('tbody > tr').forEach((tr) => {
+            tableEl.querySelectorAll('tbody > tr').forEach(tr => {
               const m = toRel(tr);
               if (m.height <= 0) return;
               const isSecHeader = tr.classList.contains('secretaria-header-row');
@@ -675,7 +794,7 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
               });
             });
 
-            tableEl.querySelectorAll('tfoot > tr').forEach((tr) => {
+            tableEl.querySelectorAll('tfoot > tr').forEach(tr => {
               const m = toRel(tr);
               if (m.height > 0) {
                 boxes.push({ kind: 'tfoot', tableId, ...m });
@@ -694,6 +813,10 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
           measuredBoxes = boxes.sort((a, b) => a.top - b.top || a.bottom - b.bottom);
         },
       });
+
+      if (!canvas || canvas.width === 0 || canvas.height === 0) {
+        throw new Error('O navegador não conseguiu renderizar a imagem do relatório.');
+      }
 
       setStatusMessage('Organizando páginas, repetindo cabeçalhos e evitando cortes...');
 
@@ -769,7 +892,6 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
           // 1) Nunca cortar no meio de um elemento atômico (linha, cabeçalho, subtotal, assinatura)
           const straddling = scaledBoxes.filter(b => b.top < idealEnd - eps && b.bottom > idealEnd + eps);
           if (straddling.length > 0) {
-            // Usa o elemento mais alto que começa dentro da página atual
             const breakTarget = straddling.reduce((earliest, cur) => (cur.top < earliest.top ? cur : earliest));
             if (breakTarget.top > pageStart + 4) {
               pageEnd = breakTarget.top;
@@ -779,11 +901,10 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
               pageEnd = idealEnd;
             }
           } else {
-            // Nenhum elemento é cortado exatamente na linha; encerra logo após o último elemento que coube
             const fittingBeforeEnd = scaledBoxes.filter(b => b.bottom <= idealEnd + eps && b.top >= pageStart - eps);
             if (fittingBeforeEnd.length > 0) {
               const lastFit = fittingBeforeEnd[fittingBeforeEnd.length - 1];
-              pageEnd = Math.min(canvas.height, lastFit.bottom + 1);
+              pageEnd = Math.min(canvas.height, Math.ceil(lastFit.bottom) + 1);
             }
           }
 
@@ -867,6 +988,10 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
         }
 
         const sliceImgData = sliceCanvas.toDataURL('image/jpeg', 0.96);
+        if (!sliceImgData || sliceImgData === 'data:,') {
+          throw new Error(`Falha ao gerar imagem da página ${pageIndex + 1}.`);
+        }
+
         const sliceHeightMm = (sliceHeight * printableWidth) / canvas.width;
 
         if (pageIndex > 0) {
@@ -894,15 +1019,15 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
       setTimeout(() => setStatusMessage(null), 4000);
     } catch (err) {
       console.error('Falha ao gerar PDF:', err);
-      setStatusMessage('Não foi possível gerar diretamente. Tentando abrir caixa de impressão...');
-      setTimeout(() => setStatusMessage(null), 5000);
-      handlePrint();
+      const reason = err instanceof Error ? err.message : 'erro inesperado';
+      setStatusMessage(`Erro ao gerar PDF (${reason}). Tente novamente ou use o botão Imprimir.`);
+      setTimeout(() => setStatusMessage(null), 7000);
     } finally {
       setIsGeneratingPDF(false);
     }
   };
 
-  // Impressão limpa via Iframe isolado em A4 Paisagem
+  // Impressão limpa via Iframe isolado em A4 Paisagem com CSS integral embutido
   const handlePrint = () => {
     const reportElement = document.getElementById('executive-report-landscape');
     if (!reportElement) {
@@ -921,9 +1046,28 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
         return;
       }
 
-      const headStyles = Array.from(document.querySelectorAll('style, link[rel="stylesheet"]'))
+      const inlineCss = collectActiveStyles();
+      const externalFontLinks = Array.from(document.querySelectorAll('link[rel="stylesheet"]'))
+        .filter(el => {
+          const href = el.getAttribute('href') || '';
+          return href.startsWith('https://fonts.');
+        })
         .map(el => el.outerHTML)
         .join('\n');
+
+      // Clona HTML e resolve caminho absoluto das imagens
+      const clonedReport = reportElement.cloneNode(true) as HTMLElement;
+      clonedReport.querySelectorAll('img').forEach(node => {
+        const img = node as HTMLImageElement;
+        const rawSrc = img.getAttribute('src') || '';
+        if (rawSrc && !rawSrc.startsWith('data:') && !rawSrc.startsWith('blob:')) {
+          try {
+            img.src = new URL(rawSrc, window.location.origin).href;
+          } catch {
+            // mantém src original
+          }
+        }
+      });
 
       iframeDoc.open();
       iframeDoc.write(`
@@ -931,8 +1075,10 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
         <html lang="pt-BR">
           <head>
             <meta charset="utf-8" />
+            <base href="${window.location.origin}/" />
             <title>Relatório Mensal de Afastamentos e Atos Homologados - IPME</title>
-            ${headStyles}
+            ${externalFontLinks}
+            <style>${inlineCss}</style>
             <style>
               @page {
                 size: A4 landscape;
@@ -941,25 +1087,40 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
               *, *::before, *::after {
                 box-sizing: border-box !important;
               }
-              body {
+              html, body {
                 background: #ffffff !important;
                 color: #0f172a !important;
                 margin: 0 !important;
-                padding: 4px !important;
-                font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+                padding: 0 !important;
+                font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
                 -webkit-print-color-adjust: exact !important;
                 print-color-adjust: exact !important;
                 overflow: visible !important;
                 font-size: 10px !important;
               }
+              body * {
+                visibility: visible !important;
+              }
               #executive-report-landscape {
+                position: static !important;
+                left: auto !important;
+                top: auto !important;
                 width: 100% !important;
                 max-width: 100% !important;
                 margin: 0 auto !important;
+                padding: 4px 6px !important;
                 box-shadow: none !important;
                 border: none !important;
+                border-radius: 0 !important;
                 background: #ffffff !important;
                 overflow: visible !important;
+              }
+              #executive-report-landscape img[src*="logo-ipme"] {
+                width: 64px !important;
+                height: 64px !important;
+                max-width: 64px !important;
+                max-height: 64px !important;
+                object-fit: contain !important;
               }
               table {
                 page-break-inside: auto !important;
@@ -1010,28 +1171,41 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
                 break-before: avoid !important;
                 page-break-before: avoid !important;
               }
-              .overflow-hidden, .overflow-y-auto {
+              .overflow-hidden, .overflow-y-auto, .overflow-x-auto {
                 overflow: visible !important;
                 max-height: none !important;
               }
             </style>
           </head>
           <body>
-            <div>${reportElement.outerHTML}</div>
+            <div>${clonedReport.outerHTML}</div>
           </body>
         </html>
       `);
       iframeDoc.close();
 
-      setTimeout(() => {
-        iframe.contentWindow?.focus();
-        iframe.contentWindow?.print();
-        setTimeout(() => {
-          if (document.body.contains(iframe)) {
-            document.body.removeChild(iframe);
+      // Aguarda fontes e imagens do iframe antes de disparar impressão
+      const triggerPrint = async () => {
+        try {
+          if (iframeDoc.fonts?.ready) {
+            await iframeDoc.fonts.ready;
           }
-        }, 3000);
-      }, 500);
+          await waitForImages(iframeDoc, 3000);
+        } catch {
+          // prossegue mesmo se alguma fonte externa falhar
+        }
+        window.setTimeout(() => {
+          iframe.contentWindow?.focus();
+          iframe.contentWindow?.print();
+          window.setTimeout(() => {
+            if (document.body.contains(iframe)) {
+              document.body.removeChild(iframe);
+            }
+          }, 4000);
+        }, 150);
+      };
+
+      void triggerPrint();
     } catch (e) {
       console.warn('Iframe print fallback to window.print():', e);
       window.print();
@@ -1557,10 +1731,14 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
 
         {/* Processing / Status Notification Banner */}
         {statusMessage && (
-          <div className="bg-[#2B5485] text-white px-6 py-2 text-xs flex items-center justify-between border-b border-[#1E426D] animate-in fade-in duration-150 print-hidden shrink-0 shadow-2xs">
+          <div className={`text-white px-6 py-2 text-xs flex items-center justify-between border-b animate-in fade-in duration-150 print-hidden shrink-0 shadow-2xs ${
+            statusMessage.startsWith('Erro') ? 'bg-rose-700 border-rose-800' : 'bg-[#2B5485] border-[#1E426D]'
+          }`}>
             <div className="flex items-center gap-2">
               {isGeneratingPDF ? (
                 <Loader2 className="w-4 h-4 text-blue-200 animate-spin" />
+              ) : statusMessage.startsWith('Erro') ? (
+                <AlertCircle className="w-4 h-4 text-rose-200" />
               ) : (
                 <CheckCircle2 className="w-4 h-4 text-emerald-300" />
               )}
@@ -1568,7 +1746,7 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
             </div>
             <button 
               onClick={() => setStatusMessage(null)}
-              className="text-blue-200 hover:text-white text-xs underline cursor-pointer"
+              className="text-white/85 hover:text-white text-xs underline cursor-pointer"
             >
               Fechar
             </button>
