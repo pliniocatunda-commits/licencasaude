@@ -1071,260 +1071,264 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
             </div>
           </div>
 
-          {/* Linha Inferior: Bloco Unificado e Destacado do Período (Flexível: Retorno ou Afastamento) */}
-          <div className="bg-white border border-[#BED4EF] rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
-            {/* Lado Esquerdo: Identificação, Seletor Flexível (Retorno / Afastamento) e Descrição */}
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <div className="flex items-center gap-2">
-                <Calendar className={`w-4 h-4 shrink-0 ${tipoDataFiltro === 'afastamento' ? 'text-amber-600' : 'text-[#3868A0]'}`} />
-                <span className="text-xs font-bold text-[#1E426D]">Filtrar Período por:</span>
+          {/* Linha Inferior: Dois Painéis Lado a Lado (Período Principal & Licenças Concluídas) */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-stretch">
+            {/* Painel 1: Filtrar Período por (Flexível: Retorno ou Afastamento) */}
+            <div className="bg-white border border-[#BED4EF] rounded-xl px-4 py-3 flex flex-col justify-between gap-2.5 shadow-2xs min-w-0">
+              {/* Cabeçalho do Painel */}
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Calendar className={`w-4 h-4 shrink-0 ${tipoDataFiltro === 'afastamento' ? 'text-amber-600' : 'text-[#3868A0]'}`} />
+                  <span className="text-xs font-bold text-[#1E426D] whitespace-nowrap">Filtrar Período por:</span>
 
-                {/* Seletor Flexível: DATA DE RETORNO vs DATA DE AFASTAMENTO */}
-                <div className="inline-flex rounded-lg bg-[#EBF3FC] p-0.5 border border-[#BED4EF] text-[11px] font-bold">
+                  {/* Seletor Flexível: DATA DE RETORNO vs DATA DE AFASTAMENTO */}
+                  <div className="inline-flex rounded-lg bg-[#EBF3FC] p-0.5 border border-[#BED4EF] text-[10px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() => setTipoDataFiltro('retorno')}
+                      className={`px-2 py-1 rounded-md transition-all cursor-pointer flex items-center gap-1 whitespace-nowrap ${
+                        tipoDataFiltro === 'retorno'
+                          ? 'bg-[#3868A0] text-white shadow-2xs font-bold ring-1 ring-[#2A5282]'
+                          : 'text-slate-600 hover:text-[#1E426D] hover:bg-[#DDEBFA]'
+                      }`}
+                      title="Filtrar as ocorrências ativas pela Data de Previsão de Retorno"
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${tipoDataFiltro === 'retorno' ? 'bg-white' : 'bg-slate-400'}`}></span>
+                      DATA DE RETORNO
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTipoDataFiltro('afastamento')}
+                      className={`px-2 py-1 rounded-md transition-all cursor-pointer flex items-center gap-1 whitespace-nowrap ${
+                        tipoDataFiltro === 'afastamento'
+                          ? 'bg-amber-600 text-white shadow-2xs font-bold ring-1 ring-amber-700'
+                          : 'text-slate-600 hover:text-[#1E426D] hover:bg-[#DDEBFA]'
+                      }`}
+                      title="Filtrar as ocorrências ativas pela Data de Início do Afastamento"
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${tipoDataFiltro === 'afastamento' ? 'bg-white' : 'bg-slate-400'}`}></span>
+                      DATA DE AFASTAMENTO
+                    </button>
+                  </div>
+                </div>
+
+                {!periodoInicio && !periodoFim && (
+                  <span className="text-[10px] text-slate-500 bg-[#EBF3FC] border border-[#BED4EF] px-2 py-0.5 rounded-md font-mono whitespace-nowrap">
+                    Sem período (Geral)
+                  </span>
+                )}
+              </div>
+
+              {/* Texto explicativo */}
+              <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
+                <Info className={`w-3.5 h-3.5 shrink-0 ${tipoDataFiltro === 'afastamento' ? 'text-amber-600' : 'text-[#3868A0]'}`} />
+                {tipoDataFiltro === 'afastamento' ? (
+                  <span className="truncate">Filtra pela <strong>Data de Afastamento</strong> (início da licença).</span>
+                ) : (
+                  <span className="truncate">Filtra pela <strong>Data de Retorno</strong> prevista do servidor.</span>
+                )}
+              </div>
+
+              {/* Bloco de Datas + Atalhos Abaixo */}
+              <div className="space-y-2">
+                {/* Entradas de Data De ... Até */}
+                <div className="flex items-center gap-1.5 bg-[#F6FAFF] px-2.5 py-1.5 rounded-lg border border-[#BED4EF]">
+                  <span className="text-[11px] font-semibold text-[#1E426D] whitespace-nowrap shrink-0">
+                    {tipoDataFiltro === 'afastamento' ? 'Afastamento De:' : 'Retorno De:'}
+                  </span>
+                  <input
+                    type="date"
+                    value={periodoInicio}
+                    onChange={e => setPeriodoInicio(e.target.value)}
+                    title={tipoDataFiltro === 'afastamento' ? "Data inicial do afastamento" : "Data inicial da previsão de retorno"}
+                    className={`flex-1 min-w-0 bg-white border border-[#BED4EF] text-slate-800 text-xs px-2 py-1 rounded focus:outline-none font-mono shadow-2xs ${
+                      tipoDataFiltro === 'afastamento' ? 'focus:border-amber-500' : 'focus:border-[#3868A0]'
+                    }`}
+                  />
+                  <span className="text-slate-500 text-xs font-medium shrink-0">até</span>
+                  <input
+                    type="date"
+                    value={periodoFim}
+                    onChange={e => setPeriodoFim(e.target.value)}
+                    title={tipoDataFiltro === 'afastamento' ? "Data final do afastamento" : "Data final da previsão de retorno"}
+                    className={`flex-1 min-w-0 bg-white border border-[#BED4EF] text-slate-800 text-xs px-2 py-1 rounded focus:outline-none font-mono shadow-2xs ${
+                      tipoDataFiltro === 'afastamento' ? 'focus:border-amber-500' : 'focus:border-[#3868A0]'
+                    }`}
+                  />
+                  {(periodoInicio || periodoFim) && (
+                    <button
+                      type="button"
+                      onClick={handleClearPeriodoOnly}
+                      title="Limpar apenas este período"
+                      className="text-slate-400 hover:text-rose-600 p-0.5 rounded transition-colors cursor-pointer shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Botões de Atalho Agrupados Abaixo da Data */}
+                <div className="grid grid-cols-3 gap-0.5 rounded-lg bg-[#EBF3FC] p-0.5 border border-[#BED4EF] text-[11px]">
                   <button
                     type="button"
-                    onClick={() => setTipoDataFiltro('retorno')}
-                    className={`px-2.5 py-1 rounded-md transition-all cursor-pointer flex items-center gap-1.5 ${
-                      tipoDataFiltro === 'retorno'
-                        ? 'bg-[#3868A0] text-white shadow-2xs font-bold ring-1 ring-[#2A5282]'
-                        : 'text-slate-600 hover:text-[#1E426D] hover:bg-[#DDEBFA]'
+                    onClick={setPresetMesAtual}
+                    className={`px-2 py-1 rounded-md transition-all font-semibold cursor-pointer whitespace-nowrap text-center ${
+                      isMesAtualActive
+                        ? tipoDataFiltro === 'afastamento'
+                          ? 'bg-amber-600 text-white shadow-xs font-bold ring-1 ring-amber-700'
+                          : 'bg-[#3868A0] text-white shadow-xs font-bold ring-1 ring-[#2A5282]'
+                        : 'text-slate-600 hover:text-[#1E426D] hover:bg-white'
                     }`}
-                    title="Filtrar as ocorrências ativas pela Data de Previsão de Retorno"
+                    title={tipoDataFiltro === 'afastamento' ? "Filtrar por afastamentos no mês corrente" : "Filtrar por retornos no mês corrente"}
                   >
-                    <span className={`w-1.5 h-1.5 rounded-full ${tipoDataFiltro === 'retorno' ? 'bg-white' : 'bg-slate-400'}`}></span>
-                    DATA DE RETORNO
+                    MÊS ATUAL
                   </button>
                   <button
                     type="button"
-                    onClick={() => setTipoDataFiltro('afastamento')}
-                    className={`px-2.5 py-1 rounded-md transition-all cursor-pointer flex items-center gap-1.5 ${
-                      tipoDataFiltro === 'afastamento'
-                        ? 'bg-amber-600 text-white shadow-2xs font-bold ring-1 ring-amber-700'
-                        : 'text-slate-600 hover:text-[#1E426D] hover:bg-[#DDEBFA]'
+                    onClick={setPresetMesAnterior}
+                    className={`px-2 py-1 rounded-md transition-all font-semibold cursor-pointer whitespace-nowrap text-center ${
+                      isMesAnteriorActive
+                        ? tipoDataFiltro === 'afastamento'
+                          ? 'bg-amber-600 text-white shadow-xs font-bold ring-1 ring-amber-700'
+                          : 'bg-[#3868A0] text-white shadow-xs font-bold ring-1 ring-[#2A5282]'
+                        : 'text-slate-600 hover:text-[#1E426D] hover:bg-white'
                     }`}
-                    title="Filtrar as ocorrências ativas pela Data de Início do Afastamento"
+                    title={tipoDataFiltro === 'afastamento' ? "Filtrar por afastamentos no mês anterior" : "Filtrar por retornos no mês anterior"}
                   >
-                    <span className={`w-1.5 h-1.5 rounded-full ${tipoDataFiltro === 'afastamento' ? 'bg-white' : 'bg-slate-400'}`}></span>
-                    DATA DE AFASTAMENTO
+                    MÊS ANTERIOR
+                  </button>
+                  <button
+                    type="button"
+                    onClick={setPresetAnoAtual}
+                    className={`px-2 py-1 rounded-md transition-all font-semibold cursor-pointer whitespace-nowrap text-center ${
+                      isAnoActive
+                        ? tipoDataFiltro === 'afastamento'
+                          ? 'bg-amber-600 text-white shadow-xs font-bold ring-1 ring-amber-700'
+                          : 'bg-[#3868A0] text-white shadow-xs font-bold ring-1 ring-[#2A5282]'
+                        : 'text-slate-600 hover:text-[#1E426D] hover:bg-white'
+                    }`}
+                    title={tipoDataFiltro === 'afastamento' ? "Filtrar por afastamentos no ano corrente" : "Filtrar por retornos no ano corrente"}
+                  >
+                    ANO
                   </button>
                 </div>
               </div>
-
-              <div className="flex items-center gap-1.5 text-[11px] text-slate-600 border-l border-[#BED4EF] pl-2.5">
-                <Info className={`w-3.5 h-3.5 shrink-0 ${tipoDataFiltro === 'afastamento' ? 'text-amber-600' : 'text-[#3868A0]'}`} />
-                {tipoDataFiltro === 'afastamento' ? (
-                  <span>Os períodos selecionados filtram pela <strong>Data de Afastamento</strong> (início da licença).</span>
-                ) : (
-                  <span>Os períodos selecionados filtram pela <strong>Data de Retorno</strong> prevista do servidor.</span>
-                )}
-              </div>
             </div>
 
-            {/* Lado Direito: Especificação de Data e Botões Agrupados MÊS ATUAL / MÊS ANTERIOR / ANO */}
-            <div className="flex items-center gap-2 flex-wrap">
-              {/* Entradas de Data De ... Até */}
-              <div className="flex items-center gap-1.5 bg-[#F6FAFF] px-2.5 py-1 rounded-lg border border-[#BED4EF]">
-                <span className="text-[11px] font-semibold text-[#1E426D]">
-                  {tipoDataFiltro === 'afastamento' ? 'Afastamento De:' : 'Retorno De:'}
-                </span>
-                <input
-                  type="date"
-                  value={periodoInicio}
-                  onChange={e => setPeriodoInicio(e.target.value)}
-                  title={tipoDataFiltro === 'afastamento' ? "Data inicial do afastamento" : "Data inicial da previsão de retorno"}
-                  className={`bg-white border border-[#BED4EF] text-slate-800 text-xs px-2 py-0.5 rounded focus:outline-none font-mono shadow-2xs ${
-                    tipoDataFiltro === 'afastamento' ? 'focus:border-amber-500' : 'focus:border-[#3868A0]'
-                  }`}
-                />
-                <span className="text-slate-500 text-xs font-medium">até</span>
-                <input
-                  type="date"
-                  value={periodoFim}
-                  onChange={e => setPeriodoFim(e.target.value)}
-                  title={tipoDataFiltro === 'afastamento' ? "Data final do afastamento" : "Data final da previsão de retorno"}
-                  className={`bg-white border border-[#BED4EF] text-slate-800 text-xs px-2 py-0.5 rounded focus:outline-none font-mono shadow-2xs ${
-                    tipoDataFiltro === 'afastamento' ? 'focus:border-amber-500' : 'focus:border-[#3868A0]'
-                  }`}
-                />
-                {(periodoInicio || periodoFim) && (
+            {/* Painel 2: Licenças Concluídas */}
+            <div className="bg-white border border-[#BED4EF] rounded-xl px-4 py-3 flex flex-col justify-between gap-2.5 shadow-2xs min-w-0">
+              {/* Cabeçalho do Painel */}
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <CheckCircle2 className="w-4 h-4 text-[#3868A0] shrink-0" />
+                  <span className="text-xs font-bold text-[#1E426D] whitespace-nowrap">Licenças Concluídas:</span>
+                  <span className="text-[10px] uppercase font-bold tracking-wider text-[#1E426D] bg-[#EBF3FC] border border-[#BED4EF] px-2 py-0.5 rounded-md flex items-center gap-1.5 shadow-2xs whitespace-nowrap">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#3868A0] shrink-0"></span>
+                    Intervalo de Término
+                  </span>
+                </div>
+
+                {periodoConcluidasInicio && periodoConcluidasFim ? (
+                  <span className="text-[10px] text-[#1E426D] bg-[#EBF3FC] border border-[#BED4EF] px-2 py-0.5 rounded-md font-mono font-semibold whitespace-nowrap">
+                    {totals.totalConcluidas} concluída(s) no recorte
+                  </span>
+                ) : (
+                  <span className="text-[10px] text-slate-500 bg-[#EBF3FC] border border-[#BED4EF] px-2 py-0.5 rounded-md font-mono whitespace-nowrap">
+                    Concluídas desativadas
+                  </span>
+                )}
+              </div>
+
+              {/* Texto explicativo */}
+              <div className="flex items-center gap-1.5 text-[11px] text-slate-600">
+                <Info className="w-3.5 h-3.5 text-[#3868A0] shrink-0" />
+                <span className="truncate">Baseado no intervalo de término/retorno das licenças saúde concluídas.</span>
+              </div>
+
+              {/* Bloco de Datas + Atalhos Abaixo */}
+              <div className="space-y-2">
+                {/* Entradas de Data De ... Até */}
+                <div className="flex items-center gap-1.5 bg-[#F6FAFF] px-2.5 py-1.5 rounded-lg border border-[#BED4EF]">
+                  <span className="text-[11px] font-semibold text-[#1E426D] whitespace-nowrap shrink-0">De:</span>
+                  <input
+                    type="date"
+                    value={periodoConcluidasInicio}
+                    onChange={e => setPeriodoConcluidasInicio(e.target.value)}
+                    title="Data inicial da conclusão/retorno da licença"
+                    className="flex-1 min-w-0 bg-white border border-[#BED4EF] text-slate-800 text-xs px-2 py-1 rounded focus:outline-none focus:border-[#3868A0] font-mono shadow-2xs"
+                  />
+                  <span className="text-slate-500 text-xs font-medium shrink-0">até</span>
+                  <input
+                    type="date"
+                    value={periodoConcluidasFim}
+                    onChange={e => setPeriodoConcluidasFim(e.target.value)}
+                    title="Data final da conclusão/retorno da licença"
+                    className="flex-1 min-w-0 bg-white border border-[#BED4EF] text-slate-800 text-xs px-2 py-1 rounded focus:outline-none focus:border-[#3868A0] font-mono shadow-2xs"
+                  />
+                  {(periodoConcluidasInicio || periodoConcluidasFim) && (
+                    <button
+                      type="button"
+                      onClick={handleClearPeriodoConcluidas}
+                      title="Não incluir licenças concluídas"
+                      className="text-slate-400 hover:text-rose-600 p-0.5 rounded transition-colors cursor-pointer shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Botões de Atalho Agrupados Abaixo da Data */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-0.5 rounded-lg bg-[#EBF3FC] p-0.5 border border-[#BED4EF] text-[11px]">
                   <button
                     type="button"
-                    onClick={handleClearPeriodoOnly}
-                    title="Limpar apenas este período"
-                    className="ml-1 text-slate-400 hover:text-rose-600 p-0.5 rounded transition-colors cursor-pointer"
+                    onClick={setPresetConcluidasUltimos30}
+                    className={`px-2 py-1 rounded-md transition-all font-semibold cursor-pointer whitespace-nowrap text-center ${
+                      isConcluidasUltimos30Active
+                        ? 'bg-[#3868A0] text-white shadow-xs font-bold ring-1 ring-[#2A5282]'
+                        : 'text-slate-600 hover:text-[#1E426D] hover:bg-white'
+                    }`}
+                    title="Filtrar licenças concluídas nos últimos 30 dias"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    ÚLTIMOS 30 DIAS
                   </button>
-                )}
-              </div>
-
-              {/* Botões de Atalho Agrupados: MÊS ATUAL - MÊS ANTERIOR - ANO */}
-              <div className="inline-flex rounded-lg bg-[#EBF3FC] p-0.5 border border-[#BED4EF] text-[11px]">
-                <button
-                  type="button"
-                  onClick={setPresetMesAtual}
-                  className={`px-2.5 py-1 rounded-md transition-all font-semibold cursor-pointer ${
-                    isMesAtualActive
-                      ? tipoDataFiltro === 'afastamento'
-                        ? 'bg-amber-600 text-white shadow-xs font-bold ring-1 ring-amber-700'
-                        : 'bg-[#3868A0] text-white shadow-xs font-bold ring-1 ring-[#2A5282]'
-                      : 'text-slate-600 hover:text-[#1E426D] hover:bg-white'
-                  }`}
-                  title={tipoDataFiltro === 'afastamento' ? "Filtrar por afastamentos no mês corrente" : "Filtrar por retornos no mês corrente"}
-                >
-                  MÊS ATUAL
-                </button>
-                <button
-                  type="button"
-                  onClick={setPresetMesAnterior}
-                  className={`px-2.5 py-1 rounded-md transition-all font-semibold cursor-pointer ${
-                    isMesAnteriorActive
-                      ? tipoDataFiltro === 'afastamento'
-                        ? 'bg-amber-600 text-white shadow-xs font-bold ring-1 ring-amber-700'
-                        : 'bg-[#3868A0] text-white shadow-xs font-bold ring-1 ring-[#2A5282]'
-                      : 'text-slate-600 hover:text-[#1E426D] hover:bg-white'
-                  }`}
-                  title={tipoDataFiltro === 'afastamento' ? "Filtrar por afastamentos no mês anterior" : "Filtrar por retornos no mês anterior"}
-                >
-                  MÊS ANTERIOR
-                </button>
-                <button
-                  type="button"
-                  onClick={setPresetAnoAtual}
-                  className={`px-2.5 py-1 rounded-md transition-all font-semibold cursor-pointer ${
-                    isAnoActive
-                      ? tipoDataFiltro === 'afastamento'
-                        ? 'bg-amber-600 text-white shadow-xs font-bold ring-1 ring-amber-700'
-                        : 'bg-[#3868A0] text-white shadow-xs font-bold ring-1 ring-[#2A5282]'
-                      : 'text-slate-600 hover:text-[#1E426D] hover:bg-white'
-                  }`}
-                  title={tipoDataFiltro === 'afastamento' ? "Filtrar por afastamentos no ano corrente" : "Filtrar por retornos no ano corrente"}
-                >
-                  ANO
-                </button>
-              </div>
-
-              {/* Indicador quando sem período definido */}
-              {!periodoInicio && !periodoFim && (
-                <span className="text-[10px] text-slate-500 bg-[#EBF3FC] border border-[#BED4EF] px-2 py-1 rounded-md hidden xl:inline font-mono">
-                  Sem período definido (Geral)
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Linha 3: Bloco Específico do Período das Licenças Concluídas */}
-          <div className="bg-white border border-[#BED4EF] rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
-            {/* Lado Esquerdo: Identificação e Descrição Explicativa */}
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-[#3868A0] shrink-0" />
-                <span className="text-xs font-bold text-[#1E426D]">Licenças Concluídas:</span>
-                <span className="text-[10px] uppercase font-bold tracking-wider text-[#1E426D] bg-[#EBF3FC] border border-[#BED4EF] px-2 py-0.5 rounded-md flex items-center gap-1.5 shadow-2xs">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#3868A0]"></span>
-                  Intervalo de Término
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5 text-[11px] text-slate-600 border-l border-[#BED4EF] pl-2.5 hidden sm:flex">
-                <Info className="w-3 h-3 text-[#3868A0] shrink-0" />
-                <span>As licenças saúde concluídas são informadas com base no intervalo de término/retorno selecionado.</span>
-              </div>
-            </div>
-
-            {/* Lado Direito: Entradas de Data e Botões Rápidos */}
-            <div className="flex items-center gap-2 flex-wrap">
-              {/* Entradas de Data De ... Até */}
-              <div className="flex items-center gap-1.5 bg-[#F6FAFF] px-2.5 py-1 rounded-lg border border-[#BED4EF]">
-                <span className="text-[11px] font-semibold text-[#1E426D]">De:</span>
-                <input
-                  type="date"
-                  value={periodoConcluidasInicio}
-                  onChange={e => setPeriodoConcluidasInicio(e.target.value)}
-                  title="Data inicial da conclusão/retorno da licença"
-                  className="bg-white border border-[#BED4EF] text-slate-800 text-xs px-2 py-0.5 rounded focus:outline-none focus:border-[#3868A0] font-mono shadow-2xs"
-                />
-                <span className="text-slate-500 text-xs font-medium">até</span>
-                <input
-                  type="date"
-                  value={periodoConcluidasFim}
-                  onChange={e => setPeriodoConcluidasFim(e.target.value)}
-                  title="Data final da conclusão/retorno da licença"
-                  className="bg-white border border-[#BED4EF] text-slate-800 text-xs px-2 py-0.5 rounded focus:outline-none focus:border-[#3868A0] font-mono shadow-2xs"
-                />
-                {(periodoConcluidasInicio || periodoConcluidasFim) && (
+                  <button
+                    type="button"
+                    onClick={setPresetConcluidasMesAtual}
+                    className={`px-2 py-1 rounded-md transition-all font-semibold cursor-pointer whitespace-nowrap text-center ${
+                      isConcluidasMesAtualActive
+                        ? 'bg-[#3868A0] text-white shadow-xs font-bold ring-1 ring-[#2A5282]'
+                        : 'text-slate-600 hover:text-[#1E426D] hover:bg-white'
+                    }`}
+                    title="Filtrar licenças concluídas no mês corrente"
+                  >
+                    MÊS ATUAL
+                  </button>
+                  <button
+                    type="button"
+                    onClick={setPresetConcluidasMesAnterior}
+                    className={`px-2 py-1 rounded-md transition-all font-semibold cursor-pointer whitespace-nowrap text-center ${
+                      isConcluidasMesAnteriorActive
+                        ? 'bg-[#3868A0] text-white shadow-xs font-bold ring-1 ring-[#2A5282]'
+                        : 'text-slate-600 hover:text-[#1E426D] hover:bg-white'
+                    }`}
+                    title="Filtrar licenças concluídas no mês anterior"
+                  >
+                    MÊS ANTERIOR
+                  </button>
                   <button
                     type="button"
                     onClick={handleClearPeriodoConcluidas}
-                    title="Não incluir licenças concluídas"
-                    className="ml-1 text-slate-400 hover:text-rose-600 p-0.5 rounded transition-colors cursor-pointer"
+                    className={`px-2 py-1 rounded-md transition-all font-medium cursor-pointer whitespace-nowrap text-center ${
+                      !periodoConcluidasInicio && !periodoConcluidasFim
+                        ? 'bg-rose-100 text-rose-800 border border-rose-300 font-semibold'
+                        : 'text-slate-500 hover:text-rose-700 hover:bg-white'
+                    }`}
+                    title="Não incluir licenças concluídas no relatório"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    NÃO INCLUIR
                   </button>
-                )}
+                </div>
               </div>
-
-              {/* Botões de Atalho Agrupados: ÚLTIMOS 30 DIAS - MÊS ATUAL - MÊS ANTERIOR - NÃO INCLUIR */}
-              <div className="inline-flex rounded-lg bg-[#EBF3FC] p-0.5 border border-[#BED4EF] text-[11px]">
-                <button
-                  type="button"
-                  onClick={setPresetConcluidasUltimos30}
-                  className={`px-2.5 py-1 rounded-md transition-all font-semibold cursor-pointer ${
-                    isConcluidasUltimos30Active
-                      ? 'bg-[#3868A0] text-white shadow-xs font-bold ring-1 ring-[#2A5282]'
-                      : 'text-slate-600 hover:text-[#1E426D] hover:bg-white'
-                  }`}
-                  title="Filtrar licenças concluídas nos últimos 30 dias"
-                >
-                  ÚLTIMOS 30 DIAS
-                </button>
-                <button
-                  type="button"
-                  onClick={setPresetConcluidasMesAtual}
-                  className={`px-2.5 py-1 rounded-md transition-all font-semibold cursor-pointer ${
-                    isConcluidasMesAtualActive
-                      ? 'bg-[#3868A0] text-white shadow-xs font-bold ring-1 ring-[#2A5282]'
-                      : 'text-slate-600 hover:text-[#1E426D] hover:bg-white'
-                  }`}
-                  title="Filtrar licenças concluídas no mês corrente"
-                >
-                  MÊS ATUAL
-                </button>
-                <button
-                  type="button"
-                  onClick={setPresetConcluidasMesAnterior}
-                  className={`px-2.5 py-1 rounded-md transition-all font-semibold cursor-pointer ${
-                    isConcluidasMesAnteriorActive
-                      ? 'bg-[#3868A0] text-white shadow-xs font-bold ring-1 ring-[#2A5282]'
-                      : 'text-slate-600 hover:text-[#1E426D] hover:bg-white'
-                  }`}
-                  title="Filtrar licenças concluídas no mês anterior"
-                >
-                  MÊS ANTERIOR
-                </button>
-                <button
-                  type="button"
-                  onClick={handleClearPeriodoConcluidas}
-                  className={`px-2 py-1 rounded-md transition-all font-medium cursor-pointer ${
-                    !periodoConcluidasInicio && !periodoConcluidasFim
-                      ? 'bg-rose-100 text-rose-800 border border-rose-300 font-semibold'
-                      : 'text-slate-500 hover:text-rose-700 hover:bg-white'
-                  }`}
-                  title="Não incluir licenças concluídas no relatório"
-                >
-                  NÃO INCLUIR
-                </button>
-              </div>
-
-              {/* Indicador de Status */}
-              {periodoConcluidasInicio && periodoConcluidasFim ? (
-                <span className="text-[10px] text-[#1E426D] bg-[#EBF3FC] border border-[#BED4EF] px-2 py-1 rounded-md hidden xl:inline font-mono font-semibold">
-                  {totals.totalConcluidas} concluída(s) no recorte
-                </span>
-              ) : (
-                <span className="text-[10px] text-slate-500 bg-[#EBF3FC] border border-[#BED4EF] px-2 py-1 rounded-md hidden xl:inline font-mono">
-                  Concluídas desativadas
-                </span>
-              )}
             </div>
           </div>
 
