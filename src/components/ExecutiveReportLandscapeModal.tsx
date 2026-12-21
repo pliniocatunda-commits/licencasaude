@@ -540,11 +540,12 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
 
   if (!isOpen) return null;
 
-  // Geração e Download Direto do PDF em Formato Paisagem (A4 Landscape) com Paginação Inteligente sem cortes
+  // Geração e Download Direto do PDF em Formato Paisagem (A4 Landscape) com Paginação Pixel-Perfect sem cortes
   const handleDownloadPDF = async () => {
     const reportElement = document.getElementById('executive-report-landscape');
     if (!reportElement) {
-      alert('Elemento do relatório não encontrado.');
+      setStatusMessage('Elemento do relatório não encontrado.');
+      setTimeout(() => setStatusMessage(null), 4000);
       return;
     }
 
@@ -552,16 +553,149 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
       setIsGeneratingPDF(true);
       setStatusMessage('Processando documento e calculando quebra de páginas sem cortes...');
 
-      // Captura o elemento do relatório com alta resolução
+      type BoxKind = 'header' | 'section-title' | 'thead' | 'sec-header' | 'row' | 'sec-subtotal' | 'tfoot' | 'signature' | 'block';
+      interface MeasuredBox {
+        kind: BoxKind;
+        top: number;
+        bottom: number;
+        height: number;
+        tableId?: string;
+      }
+      interface MeasuredTable {
+        id: string;
+        top: number;
+        bottom: number;
+        theadTop: number;
+        theadBottom: number;
+        theadHeight: number;
+      }
+
+      const targetWidth = 1280;
+      const estimatedHeight = Math.max(reportElement.scrollHeight, reportElement.getBoundingClientRect().height, 1);
+      // Ajusta escala dinamicamente para não ultrapassar o limite máximo de altura do canvas do navegador
+      const maxSafeCanvasPx = 22000;
+      const renderScale =
+        estimatedHeight * 2 <= maxSafeCanvasPx
+          ? 2
+          : estimatedHeight * 1.5 <= maxSafeCanvasPx
+            ? 1.5
+            : Math.max(1, maxSafeCanvasPx / estimatedHeight);
+
+      let clonedHeight = 1;
+      let measuredBoxes: MeasuredBox[] = [];
+      let measuredTables: MeasuredTable[] = [];
+
       const canvas = await html2canvas(reportElement, {
-        scale: 2,
+        scale: renderScale,
         useCORS: true,
         logging: false,
         backgroundColor: '#ffffff',
-        windowWidth: 1280,
+        width: targetWidth,
+        windowWidth: targetWidth,
+        onclone: (_clonedDoc, clonedEl) => {
+          // Força largura idêntica à captura para garantir 0% de desvio entre medidas DOM e pixels do canvas
+          clonedEl.style.width = `${targetWidth}px`;
+          clonedEl.style.maxWidth = `${targetWidth}px`;
+          clonedEl.style.minWidth = `${targetWidth}px`;
+          clonedEl.style.boxSizing = 'border-box';
+          clonedEl.style.margin = '0';
+          clonedEl.style.border = 'none';
+          clonedEl.style.borderRadius = '0';
+          clonedEl.style.boxShadow = 'none';
+          clonedEl.style.padding = '0';
+          clonedEl.style.overflow = 'visible';
+
+          // Remove cortes horizontais/verticais de wrappers com scroll
+          clonedEl.querySelectorAll('.overflow-x-auto, .overflow-hidden, .overflow-y-auto').forEach((node) => {
+            const el = node as HTMLElement;
+            el.style.overflow = 'visible';
+            el.style.maxHeight = 'none';
+          });
+
+          // Garante reflow com a largura final antes de medir coordenadas
+          const baseRect = clonedEl.getBoundingClientRect();
+          clonedHeight = Math.max(baseRect.height, 1);
+
+          const toRel = (el: Element) => {
+            const r = el.getBoundingClientRect();
+            return {
+              top: r.top - baseRect.top,
+              bottom: r.bottom - baseRect.top,
+              height: r.height,
+            };
+          };
+
+          const tables: MeasuredTable[] = [];
+          const boxes: MeasuredBox[] = [];
+
+          // Cabeçalho institucional e faixa de filtros do relatório
+          const reportHeaderEl = clonedEl.querySelector('[data-pdf-block="report-header"]');
+          if (reportHeaderEl) {
+            const m = toRel(reportHeaderEl);
+            if (m.height > 0) boxes.push({ kind: 'header', ...m });
+          }
+
+          // Títulos das partes (Parte I / Parte II)
+          clonedEl.querySelectorAll('[data-pdf-block="section-title"]').forEach((el) => {
+            const m = toRel(el);
+            if (m.height > 0) boxes.push({ kind: 'section-title', ...m });
+          });
+
+          // Tabelas rastreadas para repetição de cabeçalho e quebra atômica por linha
+          clonedEl.querySelectorAll('table[data-pdf-table]').forEach((tableEl) => {
+            const tableId = tableEl.getAttribute('data-pdf-table') || '';
+            const tRect = toRel(tableEl);
+            const theadEl = tableEl.querySelector('thead');
+            const thRect = theadEl ? toRel(theadEl) : { top: tRect.top, bottom: tRect.top, height: 0 };
+
+            if (tRect.height > 0) {
+              tables.push({
+                id: tableId,
+                top: tRect.top,
+                bottom: tRect.bottom,
+                theadTop: thRect.top,
+                theadBottom: thRect.bottom,
+                theadHeight: thRect.height,
+              });
+            }
+
+            if (theadEl && thRect.height > 0) {
+              boxes.push({ kind: 'thead', tableId, ...thRect });
+            }
+
+            tableEl.querySelectorAll('tbody > tr').forEach((tr) => {
+              const m = toRel(tr);
+              if (m.height <= 0) return;
+              const isSecHeader = tr.classList.contains('secretaria-header-row');
+              const isSecSubtotal = tr.classList.contains('secretaria-subtotal-row');
+              boxes.push({
+                kind: isSecHeader ? 'sec-header' : isSecSubtotal ? 'sec-subtotal' : 'row',
+                tableId,
+                ...m,
+              });
+            });
+
+            tableEl.querySelectorAll('tfoot > tr').forEach((tr) => {
+              const m = toRel(tr);
+              if (m.height > 0) {
+                boxes.push({ kind: 'tfoot', tableId, ...m });
+              }
+            });
+          });
+
+          // Bloco de assinaturas e rodapé legal
+          const signatureEl = clonedEl.querySelector('.signature-block');
+          if (signatureEl) {
+            const m = toRel(signatureEl);
+            if (m.height > 0) boxes.push({ kind: 'signature', ...m });
+          }
+
+          measuredTables = tables;
+          measuredBoxes = boxes.sort((a, b) => a.top - b.top || a.bottom - b.bottom);
+        },
       });
 
-      setStatusMessage('Organizando páginas e evitando corte em linhas de secretarias...');
+      setStatusMessage('Organizando páginas, repetindo cabeçalhos e evitando cortes...');
 
       const pdf = new jsPDF({
         orientation: 'landscape',
@@ -571,75 +705,144 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
 
       const pdfPageWidth = 297;
       const pdfPageHeight = 210;
-      const margin = 8;
-      const printableWidth = pdfPageWidth - (margin * 2); // 281 mm
-      const printableHeight = pdfPageHeight - (margin * 2); // 194 mm
+      const marginX = 8;
+      const marginTop = 8;
+      const marginBottom = 11; // Espaço limpo para rodapé com numeração de páginas
+      const printableWidth = pdfPageWidth - marginX * 2; // 281 mm
+      const printableHeight = pdfPageHeight - marginTop - marginBottom; // 191 mm
 
-      // Altura em pixels do canvas correspondente a uma página do PDF
-      const maxPageCanvasHeight = (printableHeight * canvas.width) / printableWidth;
+      // Fator exato entre pixels DOM clonados e pixels reais do canvas
+      const scaleY = canvas.height / clonedHeight;
 
-      // Mapear elementos atômicos do relatório para nunca cortar no meio de um elemento
-      const reportRect = reportElement.getBoundingClientRect();
-      const scaleY = canvas.height / reportRect.height;
+      const scaledTables = measuredTables.map(t => ({
+        id: t.id,
+        top: t.top * scaleY,
+        bottom: t.bottom * scaleY,
+        theadTop: Math.floor(t.theadTop * scaleY),
+        theadBottom: Math.ceil(t.theadBottom * scaleY),
+        theadHeight: Math.ceil(t.theadBottom * scaleY) - Math.floor(t.theadTop * scaleY),
+      }));
 
-      // Elementos que não podem ser cortados: linhas tr, cabeçalhos de secretaria, subtotais e bloco de assinatura
-      const breakElements = Array.from(
-        reportElement.querySelectorAll(
-          'tr, .secretaria-header-row, .secretaria-subtotal-row, .signature-block, .page-break-avoid, thead, tfoot'
-        )
-      );
+      const scaledBoxes = measuredBoxes.map(b => ({
+        ...b,
+        top: b.top * scaleY,
+        bottom: b.bottom * scaleY,
+        height: b.height * scaleY,
+      }));
 
-      const itemBoxes = breakElements
-        .map(el => {
-          const r = el.getBoundingClientRect();
-          return {
-            top: (r.top - reportRect.top) * scaleY,
-            bottom: (r.bottom - reportRect.top) * scaleY,
-            height: r.height * scaleY,
-          };
-        })
-        .filter(b => b.height > 0)
-        .sort((a, b) => a.top - b.top);
+      const maxPageCanvasHeight = Math.floor((printableHeight * canvas.width) / printableWidth);
 
+      interface PageSlice {
+        srcTop: number;
+        srcBottom: number;
+        repeatThead: { top: number; height: number } | null;
+      }
+
+      const pages: PageSlice[] = [];
       let pageStart = 0;
-      let pageIndex = 0;
+      const eps = 2;
 
-      while (pageStart < canvas.height - 10) {
-        let idealEnd = pageStart + maxPageCanvasHeight;
+      while (pageStart < canvas.height - 6) {
+        // Verifica se a continuação da página está dentro do corpo de uma tabela para repetir o cabeçalho
+        let repeatThead: { top: number; height: number } | null = null;
+        if (pages.length > 0) {
+          const activeTable = scaledTables.find(
+            t =>
+              t.theadHeight > 0 &&
+              t.theadHeight < maxPageCanvasHeight * 0.25 &&
+              pageStart >= t.theadBottom - eps &&
+              pageStart < t.bottom - 12
+          );
+          if (activeTable) {
+            repeatThead = { top: activeTable.theadTop, height: activeTable.theadHeight };
+          }
+        }
+
+        const headerReserve = repeatThead ? repeatThead.height : 0;
+        const availableBodyHeight = Math.max(80, maxPageCanvasHeight - headerReserve);
+        const idealEnd = pageStart + availableBodyHeight;
         let pageEnd = idealEnd;
 
-        if (idealEnd >= canvas.height) {
+        if (idealEnd >= canvas.height - 2) {
           pageEnd = canvas.height;
         } else {
-          // Procura algum elemento que esteja sendo cortado no meio pela linha idealEnd
-          const straddlingBox = itemBoxes.find(b => b.top < idealEnd && b.bottom > idealEnd);
-          if (straddlingBox) {
-            // Se o elemento não começou bem no topo da página atual, quebramos ANTES dele
-            if (straddlingBox.top > pageStart + 50) {
-              pageEnd = straddlingBox.top;
+          // 1) Nunca cortar no meio de um elemento atômico (linha, cabeçalho, subtotal, assinatura)
+          const straddling = scaledBoxes.filter(b => b.top < idealEnd - eps && b.bottom > idealEnd + eps);
+          if (straddling.length > 0) {
+            // Usa o elemento mais alto que começa dentro da página atual
+            const breakTarget = straddling.reduce((earliest, cur) => (cur.top < earliest.top ? cur : earliest));
+            if (breakTarget.top > pageStart + 4) {
+              pageEnd = breakTarget.top;
+            } else if (breakTarget.height <= availableBodyHeight) {
+              pageEnd = breakTarget.bottom;
             } else {
               pageEnd = idealEnd;
             }
           } else {
-            // Nenhum elemento é cortado exatamente na linha; recorta logo após o último elemento que coube
-            const candidateBoxes = itemBoxes.filter(b => b.bottom <= idealEnd && b.bottom > pageStart);
-            if (candidateBoxes.length > 0) {
-              const lastFitting = candidateBoxes[candidateBoxes.length - 1];
-              pageEnd = lastFitting.bottom + 4;
-            } else {
-              pageEnd = idealEnd;
+            // Nenhum elemento é cortado exatamente na linha; encerra logo após o último elemento que coube
+            const fittingBeforeEnd = scaledBoxes.filter(b => b.bottom <= idealEnd + eps && b.top >= pageStart - eps);
+            if (fittingBeforeEnd.length > 0) {
+              const lastFit = fittingBeforeEnd[fittingBeforeEnd.length - 1];
+              pageEnd = Math.min(canvas.height, lastFit.bottom + 1);
+            }
+          }
+
+          // 2) Previne cabeçalho de secretaria, título de seção ou thead órfão no fim da página
+          const getFitting = (endY: number) =>
+            scaledBoxes.filter(b => b.top >= pageStart - eps && b.bottom <= endY + eps);
+
+          let fitting = getFitting(pageEnd);
+          while (fitting.length >= 2) {
+            const last = fitting[fitting.length - 1];
+            if (last.kind === 'sec-header' || last.kind === 'section-title' || last.kind === 'thead') {
+              if (last.top > pageStart + 4) {
+                pageEnd = last.top;
+                fitting = getFitting(pageEnd);
+                continue;
+              }
+            }
+            break;
+          }
+
+          // 3) Previne linha SUBTOTAL órfã no topo da próxima página levando a última linha junto
+          if (fitting.length >= 3) {
+            const nextBox = scaledBoxes.find(b => b.top >= pageEnd - eps);
+            const lastFit = fitting[fitting.length - 1];
+            if (nextBox && nextBox.kind === 'sec-subtotal' && lastFit.kind === 'row' && lastFit.tableId === nextBox.tableId) {
+              const prevFit = fitting[fitting.length - 2];
+              if (prevFit.kind !== 'sec-header' && lastFit.top > pageStart + 4) {
+                pageEnd = lastFit.top;
+              }
             }
           }
         }
 
-        // Garante avanço mínimo para evitar loops
-        if (pageEnd <= pageStart + 30) {
-          pageEnd = Math.min(pageStart + maxPageCanvasHeight, canvas.height);
+        // Garante avanço seguro para evitar loop infinito
+        if (pageEnd <= pageStart + 10) {
+          pageEnd = Math.min(pageStart + availableBodyHeight, canvas.height);
         }
 
-        const sliceHeight = pageEnd - pageStart;
+        const srcTop = Math.max(0, Math.floor(pageStart));
+        const srcBottom = Math.min(canvas.height, Math.ceil(pageEnd));
+        if (srcBottom <= srcTop) break;
 
-        // Cria canvas para esta página recortada limpa
+        pages.push({ srcTop, srcBottom, repeatThead });
+        pageStart = srcBottom;
+
+        // Pula pequena fresta branca vazia até o próximo bloco para evitar margem fantasma no topo
+        const nextRemaining = scaledBoxes.find(b => b.top >= pageStart - eps);
+        if (nextRemaining && nextRemaining.top - pageStart > 2 && nextRemaining.top - pageStart < 28) {
+          pageStart = Math.floor(nextRemaining.top);
+        }
+      }
+
+      const totalPages = pages.length;
+
+      pages.forEach((slice, pageIndex) => {
+        const bodyHeight = slice.srcBottom - slice.srcTop;
+        const theadHeight = slice.repeatThead ? slice.repeatThead.height : 0;
+        const sliceHeight = theadHeight + bodyHeight;
+
         const sliceCanvas = document.createElement('canvas');
         sliceCanvas.width = canvas.width;
         sliceCanvas.height = sliceHeight;
@@ -647,29 +850,47 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
         if (ctx) {
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
+
+          if (slice.repeatThead && theadHeight > 0) {
+            ctx.drawImage(
+              canvas,
+              0, slice.repeatThead.top, canvas.width, theadHeight,
+              0, 0, canvas.width, theadHeight
+            );
+          }
+
           ctx.drawImage(
             canvas,
-            0, pageStart, canvas.width, sliceHeight,
-            0, 0, canvas.width, sliceHeight
+            0, slice.srcTop, canvas.width, bodyHeight,
+            0, theadHeight, canvas.width, bodyHeight
           );
         }
 
-        const sliceImgData = sliceCanvas.toDataURL('image/jpeg', 0.98);
+        const sliceImgData = sliceCanvas.toDataURL('image/jpeg', 0.96);
         const sliceHeightMm = (sliceHeight * printableWidth) / canvas.width;
 
         if (pageIndex > 0) {
           pdf.addPage('a4', 'landscape');
         }
 
-        pdf.addImage(sliceImgData, 'JPEG', margin, margin, printableWidth, sliceHeightMm);
+        pdf.addImage(sliceImgData, 'JPEG', marginX, marginTop, printableWidth, sliceHeightMm);
 
-        pageStart = pageEnd;
-        pageIndex++;
-      }
+        // Rodapé institucional discreto com numeração vetorial nítida
+        const footerY = pdfPageHeight - 5;
+        pdf.setDrawColor(203, 213, 225);
+        pdf.setLineWidth(0.2);
+        pdf.line(marginX, footerY - 3.5, pdfPageWidth - marginX, footerY - 3.5);
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(7.5);
+        pdf.setTextColor(100, 116, 139);
+        pdf.text('Relatório Mensal de Afastamentos e Atos Homologados · Orientação Paisagem (A4)', marginX, footerY);
+        pdf.setFont('helvetica', 'bold');
+        pdf.text(`Página ${pageIndex + 1} de ${totalPages}`, pdfPageWidth - marginX, footerY, { align: 'right' });
+      });
 
       const fileName = `Relatorio_Executivo_IPME_Prefeitura_${new Date().toISOString().slice(0, 10)}.pdf`;
       pdf.save(fileName);
-      setStatusMessage('PDF gerado com sucesso sem corte de linhas!');
+      setStatusMessage(`PDF gerado com sucesso (${totalPages} página${totalPages === 1 ? '' : 's'}) sem corte de linhas!`);
       setTimeout(() => setStatusMessage(null), 4000);
     } catch (err) {
       console.error('Falha ao gerar PDF:', err);
@@ -750,7 +971,7 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
                 display: table-header-group !important;
               }
               tfoot {
-                display: table-footer-group !important;
+                display: table-row-group !important;
               }
               tbody {
                 page-break-inside: auto !important;
@@ -875,7 +1096,7 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
             display: table-header-group !important;
           }
           tfoot {
-            display: table-footer-group !important;
+            display: table-row-group !important;
           }
           tbody {
             page-break-inside: auto !important;
@@ -1364,7 +1585,7 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
           >
             
             {/* 1. CABEÇALHO OFICIAL / IDENTIFICAÇÃO ESTATUTÁRIA */}
-            <div className="border-b-2 border-[#3868A0] pb-4 page-break-avoid">
+            <div data-pdf-block="report-header" className="border-b-2 border-[#3868A0] pb-4 page-break-avoid">
               <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
                 
                 {/* Brasão & Títulos Institucionais */}
@@ -1486,7 +1707,7 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
             {/* 2. PARTE I: DETALHAMENTO DOS AFASTAMENTOS TEMPORÁRIOS E READAPTAÇÕES (EM CURSO) */}
             {filtroArquivadas !== 'apenas_arquivadas' && filtroArquivadas !== 'todas_arquivadas' && (
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
+                <div data-pdf-block="section-title" className="flex items-center justify-between page-break-avoid">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
                     <Stethoscope className="w-4 h-4 text-emerald-600" />
                     <span>Parte I — Afastamentos Temporários & Readaptações Homologadas (Em Curso)</span>
@@ -1500,7 +1721,7 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
                 </div>
 
                 <div className="border border-slate-200 rounded-xl overflow-x-auto print:overflow-visible bg-white shadow-2xs">
-                  <table className="w-full text-left text-xs border-collapse table-auto">
+                  <table data-pdf-table="part1" className="w-full text-left text-xs border-collapse table-auto">
                     <thead className="bg-[#2B5485] text-white font-semibold text-[9.5px] uppercase tracking-wider">
                       <tr>
                         <th className="py-2 px-1.5 text-center w-8">Nº</th>
@@ -1539,7 +1760,7 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
                       (() => {
                         let globalSeq = 0;
                         return groupedBySecretaria.map((group) => (
-                          <tbody key={group.secretariaNome} className="divide-y divide-slate-100 text-[10.5px] border-b-2 border-slate-300 page-break-avoid">
+                          <tbody key={group.secretariaNome} className="divide-y divide-slate-100 text-[10.5px] border-b-2 border-slate-300">
                             {/* Faixa Cabeçalho da Secretaria */}
                             <tr className="bg-[#3868A0] text-white font-semibold text-xs page-break-avoid secretaria-header-row">
                               <td colSpan={10} className="py-2 px-2.5">
@@ -1769,8 +1990,8 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
 
             {/* 3. PARTE II: DESMEMBRAMENTO DE LICENÇAS DEFINITIVAS / APOSENTADORIAS HOMOLOGADAS E ARQUIVADAS NO PERÍODO */}
             {(filtroArquivadas === 'apenas_arquivadas' || filtroArquivadas === 'todas_arquivadas' || (filtroArquivadas === 'padrao' && licencasDefinitivasArquivadas.length > 0) || tipoFiltro === 'Licença Definitiva') && (
-              <div className="space-y-3 pt-2 page-break-avoid">
-                <div className="flex items-center justify-between">
+              <div className="space-y-3 pt-2">
+                <div data-pdf-block="section-title" className="flex items-center justify-between page-break-avoid">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-purple-950 flex items-center gap-1.5">
                     <Archive className="w-4 h-4 text-purple-700" />
                     <span>Parte II — Desmembramento Oficial: Licenças Definitivas Arquivadas (Aposentadorias por Invalidez)</span>
@@ -1784,7 +2005,7 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
                 </div>
 
                 <div className="border border-purple-300 rounded-xl overflow-x-auto print:overflow-visible bg-white shadow-2xs">
-                  <table className="w-full text-left text-xs border-collapse table-auto">
+                  <table data-pdf-table="part2" className="w-full text-left text-xs border-collapse table-auto">
                     <thead className="bg-purple-950 text-white font-semibold text-[9.5px] uppercase tracking-wider">
                       <tr>
                         <th className="py-2 px-1.5 text-center w-8">Nº</th>
