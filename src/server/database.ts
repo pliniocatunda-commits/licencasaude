@@ -886,16 +886,41 @@ class DatabaseManager {
   }
 
   public saveTenant(tenantData: Partial<TenantInfo> & { nome: string; sigla: string }): TenantInfo {
-    const rawId = tenantData.id || tenantData.sigla.toLowerCase().replace(/[^a-z0-9]/g, '_');
+    const cleanNome = String(tenantData.nome || '').trim();
+    const cleanSigla = String(tenantData.sigla || '').trim();
+    if (!cleanNome || !cleanSigla) {
+      throw new Error('Nome e Sigla do cliente são obrigatórios.');
+    }
+
+    const rawId = tenantData.id ? String(tenantData.id) : cleanSigla.toLowerCase().replace(/[^a-z0-9]/g, '_');
     const id = this.resolveTenant(rawId);
     const existingIndex = this.tenants.findIndex(t => t.id === id);
     const now = new Date().toISOString();
 
+    const cleanEndereco = tenantData.endereco !== undefined ? String(tenantData.endereco).trim().slice(0, 250) : undefined;
+    const cleanBairro = tenantData.bairro !== undefined ? String(tenantData.bairro).trim().slice(0, 120) : undefined;
+    const cleanCep = tenantData.cep !== undefined ? String(tenantData.cep).trim().slice(0, 20) : undefined;
+    const cleanTelefone = tenantData.telefone !== undefined ? String(tenantData.telefone).trim().slice(0, 30) : undefined;
+
     if (existingIndex >= 0) {
+      const current = this.tenants[existingIndex];
       const updated: TenantInfo = {
-        ...this.tenants[existingIndex],
-        ...tenantData,
-        id,
+        ...current,
+        id: current.id,
+        nome: cleanNome.slice(0, 200),
+        sigla: cleanSigla.slice(0, 60),
+        cnpj: tenantData.cnpj !== undefined ? (String(tenantData.cnpj).trim().slice(0, 30) || '00.000.000/0001-00') : current.cnpj,
+        endereco: cleanEndereco !== undefined ? cleanEndereco : (current.endereco || ''),
+        bairro: cleanBairro !== undefined ? cleanBairro : (current.bairro || ''),
+        cep: cleanCep !== undefined ? cleanCep : (current.cep || ''),
+        telefone: cleanTelefone !== undefined ? cleanTelefone : (current.telefone || ''),
+        cidade: tenantData.cidade !== undefined ? (String(tenantData.cidade).trim().slice(0, 120) || 'Município Conveniado') : current.cidade,
+        uf: tenantData.uf !== undefined ? (String(tenantData.uf).trim().toUpperCase().slice(0, 2) || 'CE') : current.uf,
+        ambiente: tenantData.ambiente === 'homologacao' ? 'homologacao' : (tenantData.ambiente === 'producao' ? 'producao' : current.ambiente),
+        ativo: tenantData.ativo !== undefined ? Boolean(tenantData.ativo) : current.ativo,
+        descricao: tenantData.descricao !== undefined ? String(tenantData.descricao).trim().slice(0, 500) : current.descricao,
+        created_at: current.created_at || now,
+        updated_at: now,
       };
       this.tenants[existingIndex] = updated;
       this.saveRegistry();
@@ -903,15 +928,20 @@ class DatabaseManager {
     } else {
       const created: TenantInfo = {
         id,
-        nome: tenantData.nome.trim(),
-        sigla: tenantData.sigla.trim(),
-        cnpj: tenantData.cnpj?.trim() || '00.000.000/0001-00',
-        cidade: tenantData.cidade?.trim() || 'Município Conveniado',
-        uf: tenantData.uf?.trim() || 'CE',
-        ambiente: tenantData.ambiente || 'producao',
-        ativo: tenantData.ativo !== undefined ? tenantData.ativo : true,
+        nome: cleanNome.slice(0, 200),
+        sigla: cleanSigla.slice(0, 60),
+        cnpj: tenantData.cnpj?.trim().slice(0, 30) || '00.000.000/0001-00',
+        endereco: cleanEndereco || '',
+        bairro: cleanBairro || '',
+        cep: cleanCep || '',
+        telefone: cleanTelefone || '',
+        cidade: tenantData.cidade?.trim().slice(0, 120) || 'Município Conveniado',
+        uf: tenantData.uf?.trim().toUpperCase().slice(0, 2) || 'CE',
+        ambiente: tenantData.ambiente === 'homologacao' ? 'homologacao' : 'producao',
+        ativo: tenantData.ativo !== undefined ? Boolean(tenantData.ativo) : true,
         created_at: now,
-        descricao: tenantData.descricao || `Partição de banco de dados isolada para ${tenantData.nome}.`,
+        updated_at: now,
+        descricao: tenantData.descricao?.trim().slice(0, 500) || `Partição de banco de dados isolada para ${cleanNome}.`,
       };
       this.tenants.push(created);
       this.saveRegistry();
@@ -2616,14 +2646,20 @@ class DatabaseManager {
         return (
           a.nome.toLowerCase().includes(q) ||
           a.data.includes(q) ||
+          String(a.horario || '').includes(q) ||
           mat.includes(q) ||
           (qDigits.length > 0 && matDigits.includes(qDigits)) ||
-          String(a.secretaria || '').toLowerCase().includes(q)
+          String(a.secretaria || '').toLowerCase().includes(q) ||
+          String(a.medico_nome || '').toLowerCase().includes(q) ||
+          String(a.medico_crm || '').toLowerCase().includes(q)
         );
       });
     }
     return result.sort((a, b) => {
       if (a.data !== b.data) return a.data.localeCompare(b.data);
+      const ha = a.horario || '07:00';
+      const hb = b.horario || '07:00';
+      if (ha !== hb) return ha.localeCompare(hb);
       return a.nome.localeCompare(b.nome, 'pt-BR');
     });
   }
@@ -2637,10 +2673,14 @@ class DatabaseManager {
       this.data.agendamentos = [];
     }
     const cleanData = String(agData.data || '').trim().slice(0, 10);
+    const cleanHorario = String(agData.horario || '07:00').trim().slice(0, 5);
     const rawMatricula = String(agData.matricula || '').trim();
 
     if (!cleanData || !/^\d{4}-\d{2}-\d{2}$/.test(cleanData)) {
       throw new Error('A data do agendamento é obrigatória (formato válido).');
+    }
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(cleanHorario)) {
+      throw new Error('O horário do agendamento é inválido (use o formato HH:MM).');
     }
     const todayISO = new Intl.DateTimeFormat('en-CA', {
       timeZone: 'America/Fortaleza',
@@ -2667,27 +2707,57 @@ class DatabaseManager {
     const cleanNome = String(emp.nome || '').trim().slice(0, 200);
     const cleanSecretaria = String(emp.secretaria || '').trim().slice(0, 200);
 
+    let cleanMedicoId = '';
+    let cleanMedicoNome = '';
+    let cleanMedicoCrm = '';
+    const rawMedicoId = String(agData.medico_id || '').trim();
+    if (rawMedicoId) {
+      const doc = (this.data.doctors || []).find(d => String(d.id) === rawMedicoId);
+      if (doc) {
+        cleanMedicoId = String(doc.id).trim().slice(0, 100);
+        cleanMedicoNome = String(doc.nome || '').trim().slice(0, 200);
+        cleanMedicoCrm = String(doc.crm || '').trim().slice(0, 50);
+      } else {
+        cleanMedicoId = rawMedicoId.slice(0, 100);
+        cleanMedicoNome = String(agData.medico_nome || '').trim().slice(0, 200);
+        cleanMedicoCrm = String(agData.medico_crm || '').trim().slice(0, 50);
+      }
+    } else if (agData.medico_nome) {
+      cleanMedicoNome = String(agData.medico_nome).trim().slice(0, 200);
+      cleanMedicoCrm = String(agData.medico_crm || '').trim().slice(0, 50);
+    }
+
     const now = new Date().toISOString();
     const existingIndex = agData.id
       ? this.data.agendamentos.findIndex(a => String(a.id) === String(agData.id))
       : -1;
+
+    const medicoAuditText = cleanMedicoNome ? ` | Médico: ${cleanMedicoNome}${cleanMedicoCrm ? ` (${cleanMedicoCrm})` : ''}` : '';
 
     if (existingIndex >= 0) {
       const existing = this.data.agendamentos[existingIndex];
       const updated: AgendamentoPericia = {
         ...existing,
         data: cleanData,
+        horario: cleanHorario,
         matricula: cleanMatricula,
         nome: cleanNome,
         secretaria: cleanSecretaria,
         updated_at: now,
       };
+      if (cleanMedicoId) updated.medico_id = cleanMedicoId;
+      else delete updated.medico_id;
+      if (cleanMedicoNome) updated.medico_nome = cleanMedicoNome;
+      else delete updated.medico_nome;
+      if (cleanMedicoCrm) updated.medico_crm = cleanMedicoCrm;
+      else delete updated.medico_crm;
+
       this.data.agendamentos[existingIndex] = updated;
       this.addAuditLog({
         entity_type: 'agendamento',
         entity_id: updated.id,
         action: 'UPDATE',
-        details: `Agendamento de perícia atualizado: ${updated.nome} (Matrícula ${updated.matricula}) em ${updated.data}.`,
+        details: `Agendamento de perícia atualizado: ${updated.nome} (Matrícula ${updated.matricula}) em ${updated.data} às ${updated.horario}${medicoAuditText}.`,
         changed_by: actorEmail,
         user_role: actorRole,
       });
@@ -2700,6 +2770,7 @@ class DatabaseManager {
       const created: AgendamentoPericia = {
         id: newId,
         data: cleanData,
+        horario: cleanHorario,
         matricula: cleanMatricula,
         nome: cleanNome,
         secretaria: cleanSecretaria,
@@ -2707,12 +2778,16 @@ class DatabaseManager {
         updated_at: now,
         created_by: actorEmail || 'Sistema',
       };
+      if (cleanMedicoId) created.medico_id = cleanMedicoId;
+      if (cleanMedicoNome) created.medico_nome = cleanMedicoNome;
+      if (cleanMedicoCrm) created.medico_crm = cleanMedicoCrm;
+
       this.data.agendamentos.push(created);
       this.addAuditLog({
         entity_type: 'agendamento',
         entity_id: created.id,
         action: 'CREATE',
-        details: `Agendamento de perícia cadastrado para servidor: ${created.nome} (Matrícula ${created.matricula}) em ${created.data}.`,
+        details: `Agendamento de perícia cadastrado para servidor: ${created.nome} (Matrícula ${created.matricula}) em ${created.data} às ${created.horario}${medicoAuditText}.`,
         changed_by: actorEmail,
         user_role: actorRole,
       });

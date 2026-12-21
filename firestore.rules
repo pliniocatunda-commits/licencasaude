@@ -75,12 +75,16 @@ service cloud.firestore {
         }
         function isValidAgendamento(data) {
           return data.keys().hasAll(['id', 'data', 'nome'])
-            && data.keys().hasOnly(['id', 'data', 'matricula', 'nome', 'secretaria', 'created_at', 'updated_at', 'created_by'])
+            && data.keys().hasOnly(['id', 'data', 'horario', 'matricula', 'nome', 'secretaria', 'medico_id', 'medico_nome', 'medico_crm', 'created_at', 'updated_at', 'created_by'])
             && data.id is string && isValidAgId(data.id)
             && data.data is string && data.data.size() == 10 && data.data.matches('^\\d{4}-\\d{2}-\\d{2}$')
+            && (!('horario' in data) || (data.horario is string && data.horario.size() == 5 && data.horario.matches('^([01]\\d|2[0-3]):[0-5]\\d$')))
             && (!('matricula' in data) || (data.matricula is string && data.matricula.size() >= 1 && data.matricula.size() <= 30))
             && data.nome is string && data.nome.size() >= 1 && data.nome.size() <= 200
             && (!('secretaria' in data) || (data.secretaria is string && data.secretaria.size() <= 200))
+            && (!('medico_id' in data) || (data.medico_id is string && data.medico_id.size() <= 100))
+            && (!('medico_nome' in data) || (data.medico_nome is string && data.medico_nome.size() <= 200))
+            && (!('medico_crm' in data) || (data.medico_crm is string && data.medico_crm.size() <= 50))
             && (!('created_at' in data) || (data.created_at is string && data.created_at.size() <= 64))
             && (!('updated_at' in data) || (data.updated_at is string && data.updated_at.size() <= 64))
             && (!('created_by' in data) || (data.created_by is string && data.created_by.size() <= 200));
@@ -95,7 +99,7 @@ service cloud.firestore {
           && isValidAgendamento(request.resource.data)
           && request.resource.data.id == resource.data.id
           && ('matricula' in request.resource.data)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['data', 'matricula', 'nome', 'secretaria', 'updated_at', 'created_by', 'created_at']);
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['data', 'horario', 'matricula', 'nome', 'secretaria', 'medico_id', 'medico_nome', 'medico_crm', 'updated_at', 'created_by', 'created_at']);
         allow delete: if isValidAgId(agendamentoId);
       }
     }

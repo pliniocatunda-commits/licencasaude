@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { AgendamentoPericia, Employee } from '../types/index.ts';
+import { AgendamentoPericia, Doctor, Employee } from '../types/index.ts';
 import { formatarMatricula } from '../utils/validation.ts';
 import {
   X,
   CalendarDays,
+  Clock,
+  Stethoscope,
   User,
   CheckCircle2,
   AlertCircle,
@@ -17,8 +19,11 @@ interface AgendamentoModalProps {
   onClose: () => void;
   onSave: (ag: Partial<AgendamentoPericia>) => Promise<void>;
   employees: Employee[];
+  doctors: Doctor[];
   initialAgendamento?: AgendamentoPericia | null;
 }
+
+const DEFAULT_HORARIO = '07:00';
 
 const getTodayISO = (): string => {
   const now = new Date();
@@ -33,25 +38,44 @@ export const AgendamentoModal: React.FC<AgendamentoModalProps> = ({
   onClose,
   onSave,
   employees,
+  doctors,
   initialAgendamento,
 }) => {
   const [data, setData] = useState('');
+  const [horario, setHorario] = useState(DEFAULT_HORARIO);
   const [matricula, setMatricula] = useState('');
+  const [medicoId, setMedicoId] = useState('');
   const [employeeSearchTerm, setEmployeeSearchTerm] = useState('');
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
+  const availableDoctors = useMemo(() => {
+    const active = (doctors || []).filter(d => d && d.ativo !== false);
+    if (
+      initialAgendamento?.medico_id &&
+      !active.some(d => d.id === initialAgendamento.medico_id)
+    ) {
+      const legacyDoc = (doctors || []).find(d => d.id === initialAgendamento.medico_id);
+      if (legacyDoc) return [...active, legacyDoc];
+    }
+    return [...active].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  }, [doctors, initialAgendamento]);
+
   useEffect(() => {
     if (isOpen) {
       if (initialAgendamento) {
         setData(initialAgendamento.data || '');
+        setHorario(initialAgendamento.horario || DEFAULT_HORARIO);
         setMatricula(initialAgendamento.matricula || '');
+        setMedicoId(initialAgendamento.medico_id || '');
         setEmployeeSearchTerm(!initialAgendamento.matricula ? initialAgendamento.nome || '' : '');
       } else {
         setData(getTodayISO());
+        setHorario(DEFAULT_HORARIO);
         setMatricula('');
+        setMedicoId('');
         setEmployeeSearchTerm('');
       }
       setIsDropdownOpen(false);
@@ -127,9 +151,15 @@ export const AgendamentoModal: React.FC<AgendamentoModalProps> = ({
     setError(null);
 
     const cleanData = data.trim();
+    const cleanHorario = (horario || DEFAULT_HORARIO).trim();
 
     if (!cleanData || !/^\d{4}-\d{2}-\d{2}$/.test(cleanData)) {
       setError('Informe uma data válida para o agendamento.');
+      return;
+    }
+
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(cleanHorario)) {
+      setError('Informe um horário válido (ex.: 07:00).');
       return;
     }
 
@@ -143,14 +173,25 @@ export const AgendamentoModal: React.FC<AgendamentoModalProps> = ({
       return;
     }
 
+    if (availableDoctors.length > 0 && !medicoId) {
+      setError('Selecione o médico responsável pela perícia.');
+      return;
+    }
+
+    const selectedDoctor = availableDoctors.find(d => d.id === medicoId);
+
     try {
       setLoading(true);
       await onSave({
         id: initialAgendamento?.id,
         data: cleanData,
+        horario: cleanHorario,
         matricula: selectedEmployee.matricula,
         nome: selectedEmployee.nome,
         secretaria: selectedEmployee.secretaria,
+        medico_id: selectedDoctor?.id,
+        medico_nome: selectedDoctor?.nome,
+        medico_crm: selectedDoctor?.crm,
       });
       onClose();
     } catch (err) {
@@ -174,7 +215,7 @@ export const AgendamentoModal: React.FC<AgendamentoModalProps> = ({
                 {initialAgendamento ? 'Editar Agendamento' : 'Novo Agendamento de Perícia'}
               </h2>
               <p className="text-xs text-blue-100/80">
-                Selecione a data e o servidor municipal cadastrado
+                Defina a data, horário, servidor e médico responsável
               </p>
             </div>
           </div>
@@ -189,7 +230,7 @@ export const AgendamentoModal: React.FC<AgendamentoModalProps> = ({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-5">
+        <form onSubmit={handleSubmit} className="p-6 space-y-4">
           {error && (
             <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2.5 text-xs text-rose-800">
               <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
@@ -207,35 +248,60 @@ export const AgendamentoModal: React.FC<AgendamentoModalProps> = ({
             </div>
           )}
 
-          {/* Campo 1: Data do Agendamento */}
-          <div>
-            <label
-              htmlFor="agendamento-data"
-              className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5"
-            >
-              Data do Agendamento <span className="text-rose-500">*</span>
-            </label>
-            <div className="relative">
-              <CalendarDays className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                id="agendamento-data"
-                type="date"
-                min={todayISO}
-                value={data}
-                onChange={e => {
-                  setData(e.target.value);
-                  if (error) setError(null);
-                }}
-                required
-                className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#3868A0] focus:border-[#3868A0] focus:bg-white transition-colors"
-              />
+          {/* Campos 1 e 2: Data e Horário */}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div className="sm:col-span-7">
+              <label
+                htmlFor="agendamento-data"
+                className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5"
+              >
+                Data do Agendamento <span className="text-rose-500">*</span>
+              </label>
+              <div className="relative">
+                <CalendarDays className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="agendamento-data"
+                  type="date"
+                  min={todayISO}
+                  value={data}
+                  onChange={e => {
+                    setData(e.target.value);
+                    if (error) setError(null);
+                  }}
+                  required
+                  className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#3868A0] focus:border-[#3868A0] focus:bg-white transition-colors"
+                />
+              </div>
             </div>
-            <p className="text-[11px] text-slate-500 mt-1.5">
-              Permitido apenas para a data de hoje ou datas futuras.
-            </p>
-          </div>
 
-          {/* Campo 2: Servidor Municipal (Seleção obrigatória do cadastro oficial) */}
+            <div className="sm:col-span-5">
+              <label
+                htmlFor="agendamento-horario"
+                className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5"
+              >
+                Horário <span className="text-rose-500">*</span>
+              </label>
+              <div className="relative">
+                <Clock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="agendamento-horario"
+                  type="time"
+                  value={horario}
+                  onChange={e => {
+                    setHorario(e.target.value);
+                    if (error) setError(null);
+                  }}
+                  required
+                  className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-mono font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#3868A0] focus:border-[#3868A0] focus:bg-white transition-colors"
+                />
+              </div>
+            </div>
+          </div>
+          <p className="text-[11px] text-slate-500 -mt-2.5">
+            Permitido apenas hoje ou datas futuras. Horário padrão: 07:00.
+          </p>
+
+          {/* Campo 3: Servidor Municipal */}
           <div className="relative" ref={dropdownRef}>
             <label
               htmlFor="agendamento-servidor-search"
@@ -368,9 +434,46 @@ export const AgendamentoModal: React.FC<AgendamentoModalProps> = ({
                 )}
               </div>
             )}
-            <p className="text-[11px] text-slate-500 mt-1.5">
-              Apenas servidores vinculados ao cadastro oficial podem receber agendamento de perícia.
-            </p>
+          </div>
+
+          {/* Campo 4: Médico Perito */}
+          <div>
+            <label
+              htmlFor="agendamento-medico"
+              className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5"
+            >
+              Médico Perito {availableDoctors.length > 0 && <span className="text-rose-500">*</span>}
+            </label>
+            <div className="relative">
+              <Stethoscope className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                id="agendamento-medico"
+                value={medicoId}
+                onChange={e => {
+                  setMedicoId(e.target.value);
+                  if (error) setError(null);
+                }}
+                required={availableDoctors.length > 0}
+                className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#3868A0] focus:border-[#3868A0] focus:bg-white transition-colors cursor-pointer"
+              >
+                <option value="">
+                  {availableDoctors.length > 0
+                    ? 'Selecione o médico perito...'
+                    : 'Nenhum médico cadastrado'}
+                </option>
+                {availableDoctors.map(doc => (
+                  <option key={doc.id} value={doc.id}>
+                    {doc.nome} — {doc.crm}
+                    {doc.ativo === false ? ' (Inativo)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {availableDoctors.length === 0 && (
+              <p className="text-[11px] text-amber-700 mt-1">
+                Cadastre médicos em <strong>Cadastros → Médicos Peritos</strong> para vinculá-los aos agendamentos.
+              </p>
+            )}
           </div>
 
           {/* Actions */}

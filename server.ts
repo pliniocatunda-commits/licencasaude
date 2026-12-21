@@ -79,6 +79,28 @@ async function startServer() {
     }
   });
 
+  app.put('/api/tenants/:id', (req: Request, res: Response) => {
+    try {
+      const { actorRole } = getActor(req);
+      if (actorRole !== 'admin') {
+        return res.status(403).json({ success: false, message: 'Apenas Administradores podem editar os dados do cliente.' });
+      }
+      const targetId = db.resolveTenant(String(req.params.id || ''));
+      const existing = db.getTenantById(targetId);
+      if (!existing) {
+        return res.status(404).json({ success: false, message: 'Cliente/ambiente não encontrado.' });
+      }
+      const saved = db.saveTenant({
+        ...existing,
+        ...req.body,
+        id: existing.id,
+      });
+      res.json({ success: true, data: saved });
+    } catch (error) {
+      res.status(400).json({ success: false, message: (error as Error).message });
+    }
+  });
+
   app.post('/api/tenants/reset-sandbox', (req: Request, res: Response) => {
     try {
       const { actorEmail, actorRole } = getActor(req);
@@ -673,11 +695,15 @@ async function startServer() {
   app.post('/api/agendamentos', (req: Request, res: Response) => {
     try {
       const { actorEmail, actorRole } = getActor(req);
-      const { data, matricula, nome, secretaria, id } = req.body;
+      const { data, horario, matricula, nome, secretaria, medico_id, medico_nome, medico_crm, id } = req.body;
       if (!data || !matricula) {
         return res.status(400).json({ success: false, message: 'Data do agendamento e matrícula do servidor são obrigatórios.' });
       }
-      const saved = getTenantDb(req).saveAgendamento({ id, data, matricula, nome, secretaria }, actorEmail, actorRole);
+      const saved = getTenantDb(req).saveAgendamento(
+        { id, data, horario, matricula, nome, secretaria, medico_id, medico_nome, medico_crm },
+        actorEmail,
+        actorRole
+      );
       res.status(201).json({ success: true, data: saved });
     } catch (error) {
       res.status(400).json({ success: false, message: (error as Error).message });
@@ -688,8 +714,12 @@ async function startServer() {
     try {
       const { actorEmail, actorRole } = getActor(req);
       const agId = decodeURIComponent(req.params.id);
-      const { data, matricula, nome, secretaria } = req.body;
-      const saved = getTenantDb(req).saveAgendamento({ id: agId, data, matricula, nome, secretaria }, actorEmail, actorRole);
+      const { data, horario, matricula, nome, secretaria, medico_id, medico_nome, medico_crm } = req.body;
+      const saved = getTenantDb(req).saveAgendamento(
+        { id: agId, data, horario, matricula, nome, secretaria, medico_id, medico_nome, medico_crm },
+        actorEmail,
+        actorRole
+      );
       res.json({ success: true, data: saved });
     } catch (error) {
       res.status(400).json({ success: false, message: (error as Error).message });

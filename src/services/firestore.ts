@@ -79,7 +79,29 @@ export const firestoreService = {
   },
 
   async saveTenant(tenant: TenantInfo): Promise<void> {
-    await setDoc(doc(firestoreDb, COLLECTIONS.TENANTS, tenant.id), tenant, { merge: true });
+    const cleanPayload: Record<string, any> = {
+      id: String(tenant.id || '').trim().slice(0, 100),
+      nome: String(tenant.nome || '').trim().slice(0, 200),
+      sigla: String(tenant.sigla || '').trim().slice(0, 60),
+      cnpj: String(tenant.cnpj || '00.000.000/0001-00').trim().slice(0, 30),
+      cidade: String(tenant.cidade || 'Município').trim().slice(0, 120),
+      uf: String(tenant.uf || 'CE').trim().toUpperCase().slice(0, 2),
+      ambiente: tenant.ambiente === 'homologacao' ? 'homologacao' : 'producao',
+      ativo: tenant.ativo !== undefined ? Boolean(tenant.ativo) : true,
+      created_at: tenant.created_at || new Date().toISOString(),
+      updated_at: tenant.updated_at || new Date().toISOString(),
+      endereco: tenant.endereco !== undefined ? String(tenant.endereco).trim().slice(0, 250) : '',
+      bairro: tenant.bairro !== undefined ? String(tenant.bairro).trim().slice(0, 120) : '',
+      cep: tenant.cep !== undefined ? String(tenant.cep).trim().slice(0, 20) : '',
+      telefone: tenant.telefone !== undefined ? String(tenant.telefone).trim().slice(0, 30) : '',
+    };
+    if (tenant.descricao !== undefined) {
+      cleanPayload.descricao = String(tenant.descricao).trim().slice(0, 500);
+    }
+    if (tenant.logo_url) {
+      cleanPayload.logo_url = String(tenant.logo_url).trim();
+    }
+    await setDoc(doc(firestoreDb, COLLECTIONS.TENANTS, cleanPayload.id), cleanPayload, { merge: true });
   },
 
   // --- Employees (Tenant Isolated) ---
@@ -173,11 +195,16 @@ export const firestoreService = {
     const tid = this.getTenantId(tenantId);
     const cleanNome = String(item.nome || '').trim().slice(0, 200);
     const cleanData = String(item.data || '').trim().slice(0, 10);
+    const cleanHorario = String(item.horario || '07:00').trim().slice(0, 5);
     const cleanMatricula = String(item.matricula || '').trim().slice(0, 30);
     const cleanSecretaria = String(item.secretaria || '').trim().slice(0, 200);
+    const cleanMedicoId = String(item.medico_id || '').trim().slice(0, 100);
+    const cleanMedicoNome = String(item.medico_nome || '').trim().slice(0, 200);
+    const cleanMedicoCrm = String(item.medico_crm || '').trim().slice(0, 50);
     const payload: AgendamentoPericia = {
       id: String(item.id).trim(),
       data: cleanData,
+      horario: /^\d{2}:\d{2}$/.test(cleanHorario) ? cleanHorario : '07:00',
       nome: cleanNome,
       created_at: item.created_at || new Date().toISOString(),
       updated_at: item.updated_at || new Date().toISOString(),
@@ -185,6 +212,9 @@ export const firestoreService = {
     };
     if (cleanMatricula) payload.matricula = cleanMatricula;
     if (cleanSecretaria) payload.secretaria = cleanSecretaria;
+    if (cleanMedicoId) payload.medico_id = cleanMedicoId;
+    if (cleanMedicoNome) payload.medico_nome = cleanMedicoNome;
+    if (cleanMedicoCrm) payload.medico_crm = cleanMedicoCrm;
     await setDoc(doc(firestoreDb, getTenantCollectionPath(COLLECTIONS.AGENDAMENTOS, tid), payload.id), payload, { merge: true });
   },
 

@@ -1002,7 +1002,14 @@ class ApiService {
           const remoteTenants = await firestoreService.getTenants();
           if (remoteTenants && remoteTenants.length > 0) {
             for (const rt of remoteTenants) {
-              if (!customTenants.some(ct => ct.id === rt.id) && rt.id !== 'ipme_eusebio' && rt.id !== 'studio_sandbox') {
+              const existingIdx = customTenants.findIndex(ct => ct.id === rt.id);
+              if (existingIdx >= 0) {
+                const ctTime = Date.parse(customTenants[existingIdx].updated_at || customTenants[existingIdx].created_at || '0') || 0;
+                const rtTime = Date.parse(rt.updated_at || rt.created_at || '0') || 0;
+                if (rtTime >= ctTime) {
+                  customTenants[existingIdx] = { ...customTenants[existingIdx], ...rt };
+                }
+              } else {
                 customTenants.push(rt);
               }
             }
@@ -1011,7 +1018,10 @@ class ApiService {
 
         const all = [...defaultTenants];
         for (const ct of customTenants) {
-          if (!all.some(t => t.id === ct.id)) {
+          const idx = all.findIndex(t => t.id === ct.id);
+          if (idx >= 0) {
+            all[idx] = { ...all[idx], ...ct };
+          } else {
             all.push(ct);
           }
         }
@@ -1031,91 +1041,158 @@ class ApiService {
     );
   }
 
-  public async saveTenant(tenant: Partial<TenantInfo> & { nome: string; sigla: string }): Promise<TenantInfo> {
-    const rawId = tenant.id || tenant.sigla.toLowerCase().replace(/[^a-z0-9]/g, '_');
-    const id = rawId.startsWith('tenant_') ? rawId : `tenant_${rawId}`;
+  private persistTenantLocalCache(saved: TenantInfo, initPartitionSeed = false): void {
+    if (typeof window === 'undefined') return;
+    try {
+      const raw = localStorage.getItem('ipme_custom_tenants');
+      const list: TenantInfo[] = raw ? JSON.parse(raw) : [];
+      const idx = list.findIndex(t => t.id === saved.id);
+      if (idx >= 0) {
+        list[idx] = { ...list[idx], ...saved };
+      } else {
+        list.push(saved);
+      }
+      localStorage.setItem('ipme_custom_tenants', JSON.stringify(list));
 
-    return this.request(
+      if (initPartitionSeed) {
+        const storageKey = `ipme_browser_db_tenant_${saved.id}`;
+        if (!localStorage.getItem(storageKey)) {
+          const freshSeed = {
+            employees: [],
+            occurrences: [],
+            secretarias: [],
+            doctors: [],
+            users: [
+              {
+                id: 'admin_tenant',
+                email: this.actorEmail || 'admin@instituto.gov.br',
+                name: 'Administrador Local',
+                role: 'admin',
+                ativo: true,
+                is_presidente: true,
+                is_medico_perito: false,
+                cargo: 'Gestor Previdenciário',
+                departamento: saved.nome,
+                created_at: new Date().toISOString(),
+              }
+            ],
+            audit_logs: [
+              {
+                id: `audit_init_${Date.now()}`,
+                entity_type: 'user',
+                entity_id: saved.id,
+                action: 'CREATE',
+                details: `Partição de banco de dados para ${saved.nome} criada com isolamento total.`,
+                changed_by: this.actorEmail || 'Sistema',
+                user_role: 'admin',
+                timestamp: new Date().toISOString(),
+              }
+            ],
+          };
+          localStorage.setItem(storageKey, JSON.stringify(freshSeed));
+        }
+      }
+    } catch (e) {
+      console.error('Erro ao salvar tenant localmente:', e);
+    }
+  }
+
+  public async saveTenant(tenant: Partial<TenantInfo> & { nome: string; sigla: string }): Promise<TenantInfo> {
+    const isExistingId = Boolean(tenant.id && tenant.id.trim());
+    const rawId = isExistingId
+      ? tenant.id!.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '')
+      : tenant.sigla.toLowerCase().replace(/[^a-z0-9]/g, '_');
+    const id = isExistingId ? rawId : (rawId.startsWith('tenant_') ? rawId : `tenant_${rawId}`);
+
+    const saved = await this.request(
       '/api/tenants',
       {
         method: 'POST',
-        body: JSON.stringify(tenant),
+        body: JSON.stringify({ ...tenant, id }),
       },
       async () => {
+        const now = new Date().toISOString();
         const created: TenantInfo = {
-          id: id,
+          id,
           nome: tenant.nome.trim(),
-          sigla: tenant.sigla.trim().toUpperCase(),
+          sigla: tenant.sigla.trim(),
           cnpj: tenant.cnpj?.trim() || '00.000.000/0001-00',
+          endereco: tenant.endereco?.trim() || '',
+          bairro: tenant.bairro?.trim() || '',
+          cep: tenant.cep?.trim() || '',
+          telefone: tenant.telefone?.trim() || '',
           cidade: tenant.cidade?.trim() || 'Município',
-          uf: tenant.uf?.trim().toUpperCase() || 'CE',
+          uf: tenant.uf?.trim().toUpperCase().slice(0, 2) || 'CE',
           ambiente: tenant.ambiente || 'producao',
           ativo: tenant.ativo !== undefined ? tenant.ativo : true,
-          created_at: new Date().toISOString(),
+          created_at: tenant.created_at || now,
+          updated_at: now,
           descricao: tenant.descricao?.trim() || `Instância de banco de dados isolada para ${tenant.nome}.`,
         };
-
-        if (typeof window !== 'undefined') {
-          try {
-            const raw = localStorage.getItem('ipme_custom_tenants');
-            const list: TenantInfo[] = raw ? JSON.parse(raw) : [];
-            const idx = list.findIndex(t => t.id === created.id);
-            if (idx >= 0) {
-              list[idx] = created;
-            } else {
-              list.push(created);
-            }
-            localStorage.setItem('ipme_custom_tenants', JSON.stringify(list));
-
-            // Inicializa seed limpo para a nova partição se não existir
-            const storageKey = `ipme_browser_db_tenant_${created.id}`;
-            if (!localStorage.getItem(storageKey)) {
-              const freshSeed = {
-                employees: [],
-                occurrences: [],
-                secretarias: [],
-                doctors: [],
-                users: [
-                  {
-                    id: 'admin_tenant',
-                    email: this.actorEmail || 'admin@instituto.gov.br',
-                    name: 'Administrador Local',
-                    role: 'admin',
-                    ativo: true,
-                    is_presidente: true,
-                    is_medico_perito: false,
-                    cargo: 'Gestor Previdenciário',
-                    departamento: created.nome,
-                    created_at: new Date().toISOString(),
-                  }
-                ],
-                audit_logs: [
-                  {
-                    id: `audit_init_${Date.now()}`,
-                    entity_type: 'user',
-                    entity_id: created.id,
-                    action: 'CREATE',
-                    details: `Partição de banco de dados para ${created.nome} criada com isolamento total.`,
-                    changed_by: this.actorEmail || 'Sistema',
-                    user_role: 'admin',
-                    timestamp: new Date().toISOString(),
-                  }
-                ],
-              };
-              localStorage.setItem(storageKey, JSON.stringify(freshSeed));
-            }
-          } catch (e) {
-            console.error('Erro ao salvar tenant localmente:', e);
-          }
-        }
-
-        try {
-          await firestoreService.saveTenant(created);
-        } catch {}
-
+        this.persistTenantLocalCache(created, !isExistingId);
         return created;
       }
     );
+
+    this.persistTenantLocalCache(saved, !isExistingId);
+    firestoreService.saveTenant(saved).catch(() => {});
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('ipme_tenant_updated', { detail: { tenant: saved } }));
+    }
+    return saved;
+  }
+
+  public async updateTenant(id: string, tenant: Partial<TenantInfo> & { nome: string; sigla: string }): Promise<TenantInfo> {
+    const cleanId = id.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+
+    const updated = await this.request(
+      `/api/tenants/${encodeURIComponent(cleanId)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ ...tenant, id: cleanId }),
+      },
+      async () => {
+        const list = await this.getTenants();
+        const current = list.find(t => t.id === cleanId);
+        const now = new Date().toISOString();
+        const next: TenantInfo = {
+          ...(current || {
+            id: cleanId,
+            nome: tenant.nome.trim(),
+            sigla: tenant.sigla.trim(),
+            cnpj: '00.000.000/0001-00',
+            cidade: 'Município',
+            uf: 'CE',
+            ambiente: 'producao',
+            ativo: true,
+            created_at: now,
+          }),
+          id: cleanId,
+          nome: tenant.nome.trim(),
+          sigla: tenant.sigla.trim(),
+          cnpj: tenant.cnpj !== undefined ? (tenant.cnpj.trim() || '00.000.000/0001-00') : (current?.cnpj || '00.000.000/0001-00'),
+          endereco: tenant.endereco !== undefined ? tenant.endereco.trim() : (current?.endereco || ''),
+          bairro: tenant.bairro !== undefined ? tenant.bairro.trim() : (current?.bairro || ''),
+          cep: tenant.cep !== undefined ? tenant.cep.trim() : (current?.cep || ''),
+          telefone: tenant.telefone !== undefined ? tenant.telefone.trim() : (current?.telefone || ''),
+          cidade: tenant.cidade !== undefined ? (tenant.cidade.trim() || 'Município') : (current?.cidade || 'Município'),
+          uf: tenant.uf !== undefined ? (tenant.uf.trim().toUpperCase().slice(0, 2) || 'CE') : (current?.uf || 'CE'),
+          ambiente: tenant.ambiente || current?.ambiente || 'producao',
+          ativo: tenant.ativo !== undefined ? tenant.ativo : (current?.ativo ?? true),
+          descricao: tenant.descricao !== undefined ? tenant.descricao.trim() : current?.descricao,
+          updated_at: now,
+        };
+        this.persistTenantLocalCache(next, false);
+        return next;
+      }
+    );
+
+    this.persistTenantLocalCache(updated, false);
+    firestoreService.saveTenant(updated).catch(() => {});
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('ipme_tenant_updated', { detail: { tenant: updated } }));
+    }
+    return updated;
   }
 
   public async resetSandbox(): Promise<boolean> {

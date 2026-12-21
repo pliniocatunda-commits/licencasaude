@@ -92,10 +92,19 @@ export const Header: React.FC<HeaderProps> = ({
         }).catch(() => {});
       }
     };
+    const handleTenantUpdated = (e: Event) => {
+      const customEvent = e as CustomEvent<{ tenant?: TenantInfo }>;
+      const updated = customEvent.detail?.tenant;
+      if (updated && updated.id === api.getActiveTenantId()) {
+        setCurrentTenant(updated);
+      }
+    };
     window.addEventListener('ipme_tenant_changed', handleTenantChange);
+    window.addEventListener('ipme_tenant_updated', handleTenantUpdated);
     return () => {
       isMounted = false;
       window.removeEventListener('ipme_tenant_changed', handleTenantChange);
+      window.removeEventListener('ipme_tenant_updated', handleTenantUpdated);
     };
   }, []);
 

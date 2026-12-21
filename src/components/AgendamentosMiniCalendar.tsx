@@ -146,7 +146,7 @@ export const AgendamentosMiniCalendar: React.FC<AgendamentosMiniCalendarProps> =
           const tooltipText = hasSchedule
             ? `${formatarDataBR(cell.iso)} — ${items.length} perícia(s) agendada(s):\n${items
                 .slice(0, 5)
-                .map(i => `• ${i.nome}`)
+                .map(i => `• ${i.horario || '07:00'} — ${i.nome}${i.medico_nome ? ` (${i.medico_nome})` : ''}`)
                 .join('\n')}${items.length > 5 ? `\n+ ${items.length - 5} outro(s)` : ''}`
             : formatarDataBR(cell.iso);
 

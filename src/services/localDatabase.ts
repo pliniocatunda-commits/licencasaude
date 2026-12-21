@@ -1518,14 +1518,20 @@ export class ClientDatabase {
         return (
           a.nome.toLowerCase().includes(q) ||
           a.data.includes(q) ||
+          String(a.horario || '').includes(q) ||
           mat.includes(q) ||
           (qDigits.length > 0 && matDigits.includes(qDigits)) ||
-          String(a.secretaria || '').toLowerCase().includes(q)
+          String(a.secretaria || '').toLowerCase().includes(q) ||
+          String(a.medico_nome || '').toLowerCase().includes(q) ||
+          String(a.medico_crm || '').toLowerCase().includes(q)
         );
       });
     }
     return result.sort((a, b) => {
       if (a.data !== b.data) return a.data.localeCompare(b.data);
+      const ha = a.horario || '07:00';
+      const hb = b.horario || '07:00';
+      if (ha !== hb) return ha.localeCompare(hb);
       return a.nome.localeCompare(b.nome, 'pt-BR');
     });
   }
@@ -1539,10 +1545,14 @@ export class ClientDatabase {
       this.data.agendamentos = [];
     }
     const cleanData = String(agData.data || '').trim().slice(0, 10);
+    const cleanHorario = String(agData.horario || '07:00').trim().slice(0, 5);
     const rawMatricula = String(agData.matricula || '').trim();
 
     if (!cleanData || !/^\d{4}-\d{2}-\d{2}$/.test(cleanData)) {
       throw new Error('A data do agendamento é obrigatória (formato válido).');
+    }
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(cleanHorario)) {
+      throw new Error('O horário do agendamento é inválido (use o formato HH:MM).');
     }
     const nowDate = new Date();
     const todayISO = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${String(nowDate.getDate()).padStart(2, '0')}`;
@@ -1565,27 +1575,57 @@ export class ClientDatabase {
     const cleanNome = String(emp.nome || '').trim().slice(0, 200);
     const cleanSecretaria = String(emp.secretaria || '').trim().slice(0, 200);
 
+    let cleanMedicoId = '';
+    let cleanMedicoNome = '';
+    let cleanMedicoCrm = '';
+    const rawMedicoId = String(agData.medico_id || '').trim();
+    if (rawMedicoId) {
+      const doc = (this.data.doctors || []).find(d => String(d.id) === rawMedicoId);
+      if (doc) {
+        cleanMedicoId = String(doc.id).trim().slice(0, 100);
+        cleanMedicoNome = String(doc.nome || '').trim().slice(0, 200);
+        cleanMedicoCrm = String(doc.crm || '').trim().slice(0, 50);
+      } else {
+        cleanMedicoId = rawMedicoId.slice(0, 100);
+        cleanMedicoNome = String(agData.medico_nome || '').trim().slice(0, 200);
+        cleanMedicoCrm = String(agData.medico_crm || '').trim().slice(0, 50);
+      }
+    } else if (agData.medico_nome) {
+      cleanMedicoNome = String(agData.medico_nome).trim().slice(0, 200);
+      cleanMedicoCrm = String(agData.medico_crm || '').trim().slice(0, 50);
+    }
+
     const now = new Date().toISOString();
     const existingIndex = agData.id
       ? this.data.agendamentos.findIndex(a => String(a.id) === String(agData.id))
       : -1;
+
+    const medicoAuditText = cleanMedicoNome ? ` | Médico: ${cleanMedicoNome}${cleanMedicoCrm ? ` (${cleanMedicoCrm})` : ''}` : '';
 
     if (existingIndex >= 0) {
       const existing = this.data.agendamentos[existingIndex];
       const updated: AgendamentoPericia = {
         ...existing,
         data: cleanData,
+        horario: cleanHorario,
         matricula: cleanMatricula,
         nome: cleanNome,
         secretaria: cleanSecretaria,
         updated_at: now,
       };
+      if (cleanMedicoId) updated.medico_id = cleanMedicoId;
+      else delete updated.medico_id;
+      if (cleanMedicoNome) updated.medico_nome = cleanMedicoNome;
+      else delete updated.medico_nome;
+      if (cleanMedicoCrm) updated.medico_crm = cleanMedicoCrm;
+      else delete updated.medico_crm;
+
       this.data.agendamentos[existingIndex] = updated;
       this.addAudit({
         entity_type: 'agendamento',
         entity_id: updated.id,
         action: 'UPDATE',
-        details: `Agendamento de perícia atualizado: ${updated.nome} (Matrícula ${updated.matricula}) em ${updated.data}.`,
+        details: `Agendamento de perícia atualizado: ${updated.nome} (Matrícula ${updated.matricula}) em ${updated.data} às ${updated.horario}${medicoAuditText}.`,
         changed_by: actorEmail,
         user_role: actorRole,
       });
@@ -1598,6 +1638,7 @@ export class ClientDatabase {
       const created: AgendamentoPericia = {
         id: newId,
         data: cleanData,
+        horario: cleanHorario,
         matricula: cleanMatricula,
         nome: cleanNome,
         secretaria: cleanSecretaria,
@@ -1605,12 +1646,16 @@ export class ClientDatabase {
         updated_at: now,
         created_by: actorEmail || 'Sistema',
       };
+      if (cleanMedicoId) created.medico_id = cleanMedicoId;
+      if (cleanMedicoNome) created.medico_nome = cleanMedicoNome;
+      if (cleanMedicoCrm) created.medico_crm = cleanMedicoCrm;
+
       this.data.agendamentos.push(created);
       this.addAudit({
         entity_type: 'agendamento',
         entity_id: created.id,
         action: 'CREATE',
-        details: `Agendamento de perícia cadastrado para servidor: ${created.nome} (Matrícula ${created.matricula}) em ${created.data}.`,
+        details: `Agendamento de perícia cadastrado para servidor: ${created.nome} (Matrícula ${created.matricula}) em ${created.data} às ${created.horario}${medicoAuditText}.`,
         changed_by: actorEmail,
         user_role: actorRole,
       });

@@ -14,7 +14,8 @@ import {
   Clock,
   AlertCircle,
   Check,
-  MessageCircle
+  MessageCircle,
+  Stethoscope
 } from 'lucide-react';
 
 interface AgendamentosViewProps {
@@ -105,6 +106,9 @@ export const AgendamentosView: React.FC<AgendamentosViewProps> = ({
           const displayMat = String(ag.matricula || '').toLowerCase();
           const displayMatDigits = displayMat.replace(/\D/g, '');
           const displaySec = String(emp?.secretaria || ag.secretaria || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+          const displayMedico = String(ag.medico_nome || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+          const displayCrm = String(ag.medico_crm || '').toLowerCase();
+          const displayHorario = String(ag.horario || '07:00');
           const empCpfDigits = String(emp?.cpf || '').replace(/\D/g, '');
           const matchDataBR = formatarDataBR(ag.data).includes(q);
           const matchDataISO = ag.data.includes(q);
@@ -113,6 +117,9 @@ export const AgendamentosView: React.FC<AgendamentosViewProps> = ({
             !displayMat.includes(q) &&
             !(qDigits.length > 0 && displayMatDigits.includes(qDigits)) &&
             !displaySec.includes(qNorm) &&
+            !displayMedico.includes(qNorm) &&
+            !displayCrm.includes(q) &&
+            !displayHorario.includes(q) &&
             !(qDigits.length > 0 && empCpfDigits.includes(qDigits)) &&
             !matchDataBR &&
             !matchDataISO
@@ -124,6 +131,9 @@ export const AgendamentosView: React.FC<AgendamentosViewProps> = ({
       })
       .sort((a, b) => {
         if (a.data !== b.data) return a.data.localeCompare(b.data);
+        const ha = a.horario || '07:00';
+        const hb = b.horario || '07:00';
+        if (ha !== hb) return ha.localeCompare(hb);
         return a.nome.localeCompare(b.nome, 'pt-BR');
       });
   }, [agendamentos, employeeByMatricula, searchTerm, dateFilter, periodFilter, todayISO]);
@@ -347,16 +357,17 @@ export const AgendamentosView: React.FC<AgendamentosViewProps> = ({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                <th className="py-3 px-5 w-48">Data do Agendamento</th>
-                <th className="py-3 px-4 w-36">Matrícula</th>
+                <th className="py-3 px-5 w-52">Data / Horário</th>
+                <th className="py-3 px-4 w-32">Matrícula</th>
                 <th className="py-3 px-5">Servidor</th>
+                <th className="py-3 px-4 w-56">Médico Perito</th>
                 <th className="py-3 px-5 text-right w-36">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
               {filteredAgendamentos.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="text-center py-14 text-slate-400">
+                  <td colSpan={5} className="text-center py-14 text-slate-400">
                     <CalendarDays className="w-8 h-8 mx-auto text-slate-300 mb-2" />
                     <p className="text-sm font-semibold text-slate-600">
                       {hasFilters
@@ -388,9 +399,9 @@ export const AgendamentosView: React.FC<AgendamentosViewProps> = ({
                         isToday ? 'bg-emerald-50/30' : ''
                       }`}
                     >
-                      {/* Data do Agendamento */}
+                      {/* Data / Horário */}
                       <td className="py-3.5 px-5 whitespace-nowrap">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <span
                             className={`font-mono font-bold tabular-nums px-2.5 py-1 rounded-lg border text-xs ${
                               isToday
@@ -401,6 +412,10 @@ export const AgendamentosView: React.FC<AgendamentosViewProps> = ({
                             }`}
                           >
                             {formatarDataBR(ag.data)}
+                          </span>
+                          <span className="inline-flex items-center gap-1 font-mono font-semibold text-[11px] text-slate-700 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded">
+                            <Clock className="w-3 h-3 text-slate-500" />
+                            {ag.horario || '07:00'}
                           </span>
                           {isToday && (
                             <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
@@ -432,6 +447,29 @@ export const AgendamentosView: React.FC<AgendamentosViewProps> = ({
                           <div className="text-[11px] text-slate-500 mt-0.5 truncate max-w-md">
                             {displaySecretaria}
                           </div>
+                        )}
+                      </td>
+
+                      {/* Médico Perito */}
+                      <td className="py-3.5 px-4">
+                        {ag.medico_nome ? (
+                          <div className="flex items-start gap-1.5">
+                            <Stethoscope className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                            <div className="min-w-0">
+                              <div className="font-semibold text-slate-800 text-xs truncate max-w-[190px]">
+                                {ag.medico_nome}
+                              </div>
+                              {ag.medico_crm && (
+                                <div className="text-[10px] font-mono text-slate-500">
+                                  {ag.medico_crm}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 italic">
+                            Não definido
+                          </span>
                         )}
                       </td>
 

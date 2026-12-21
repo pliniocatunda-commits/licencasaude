@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { AgendamentoPericia, Employee } from '../types/index.ts';
-import { formatarDataBR } from '../utils/validation.ts';
+import { AgendamentoPericia, Employee, TenantInfo } from '../types/index.ts';
+import { formatarDataBR, formatarTelefone } from '../utils/validation.ts';
 import { api } from '../services/api.ts';
 import {
   X,
@@ -11,6 +11,8 @@ import {
   AlertCircle,
   Phone,
   CalendarDays,
+  Clock,
+  Stethoscope,
   Globe,
   Smartphone
 } from 'lucide-react';
@@ -51,19 +53,66 @@ const normalizeWhatsAppPhone = (raw: string): string | null => {
   return null;
 };
 
-const buildDefaultMessage = (nome: string, matricula: string | undefined, dataISO: string, instituto: string): string => {
+const applyPhoneMask = (raw: string): string => {
+  let digits = String(raw || '').replace(/\D/g, '');
+  if ((digits.length === 12 || digits.length === 13) && digits.startsWith('55')) {
+    digits = digits.slice(2);
+  } else if (digits.length > 11 && digits.startsWith('0')) {
+    digits = digits.replace(/^0+/, '');
+  }
+  return formatarTelefone(digits.slice(0, 11));
+};
+
+const buildDefaultMessage = (
+  nome: string,
+  dataISO: string,
+  horario: string | undefined,
+  tenant: Partial<TenantInfo> | null
+): string => {
   const dataBR = formatarDataBR(dataISO);
-  const matLine = matricula ? ` (Matrícula: ${matricula})` : '';
-  return [
-    `Olá, ${nome}${matLine}.`,
+  const hora = (horario || '07:00').trim();
+  const nomeOrgao = tenant?.nome?.trim() || 'Instituto de Previdência do Município de Eusébio';
+
+  const endereco = tenant?.endereco?.trim() || '';
+  const bairro = tenant?.bairro?.trim() || '';
+  const cidade = tenant?.cidade?.trim() || '';
+  const uf = tenant?.uf?.trim() || '';
+  const cep = tenant?.cep?.trim() || '';
+  const telefone = tenant?.telefone?.trim() || '';
+
+  const addressLine1 = [endereco, bairro].filter(Boolean).join(' - ');
+  const cityState = [cidade, uf].filter(Boolean).join('-');
+  const addressLine2 = [cityState, cep ? `CEP ${cep}` : ''].filter(Boolean).join(', ');
+
+  const lines: string[] = [
+    'Bom dia',
+    'CONFIRMAÇÃO DE PERÍCIA MÉDICA',
     '',
-    `Informamos que sua perícia médica junto ao ${instituto} está agendada para o dia *${dataBR}*.`,
+    `Data: ${dataBR}`,
+    `Horário: ${hora}h - Atendimento presencial.`,
+    'Modalidade de atendimento: Ordem de chegada',
     '',
-    'Por favor, compareça na data informada munido(a) de documento oficial com foto e documentação médica pertinente.',
+    'Prezado(a) Servidor(a),',
+    nome,
+    'Solicitamos a gentileza de confirmar a sua presença no agendamento de perícia médica.',
     '',
-    'Atenciosamente,',
-    instituto,
-  ].join('\n');
+    'Agradecemos antecipadamente pela sua confirmação.',
+    '',
+    '',
+    nomeOrgao,
+  ];
+
+  if (addressLine1) {
+    lines.push(addressLine1);
+  }
+  if (addressLine2) {
+    lines.push(addressLine2);
+  }
+  if (telefone) {
+    lines.push('', `Telefone: ${telefone}`);
+  }
+
+  return lines.join('\n');
 };
 
 export const WhatsAppAgendamentoModal: React.FC<WhatsAppAgendamentoModalProps> = ({
@@ -76,27 +125,38 @@ export const WhatsAppAgendamentoModal: React.FC<WhatsAppAgendamentoModalProps> =
   const [message, setMessage] = useState('');
   const [copied, setCopied] = useState(false);
   const [channel, setChannel] = useState<WhatsAppChannel>(() => getInitialChannel());
-  const [institutoLabel, setInstitutoLabel] = useState('IPME - Instituto de Previdência do Município de Eusébio');
+  const [currentTenant, setCurrentTenant] = useState<TenantInfo | null>(null);
 
   useEffect(() => {
     if (!isOpen || !agendamento) return;
     let mounted = true;
     const displayNome = employee?.nome || agendamento.nome;
     const initialPhone = employee?.telefone || '';
-    setPhoneInput(initialPhone);
+    setPhoneInput(applyPhoneMask(initialPhone));
     setCopied(false);
     setChannel(getInitialChannel());
 
-    const fallbackLabel = 'IPME - Instituto de Previdência do Município de Eusébio';
-    setInstitutoLabel(fallbackLabel);
-    setMessage(buildDefaultMessage(displayNome, agendamento.matricula, agendamento.data, fallbackLabel));
+    setMessage(
+      buildDefaultMessage(
+        displayNome,
+        agendamento.data,
+        agendamento.horario,
+        null
+      )
+    );
 
     api.getCurrentTenant()
       .then(t => {
-        if (mounted && t?.nome) {
-          const label = t.sigla ? `${t.sigla} - ${t.nome}` : t.nome;
-          setInstitutoLabel(label);
-          setMessage(buildDefaultMessage(displayNome, agendamento.matricula, agendamento.data, label));
+        if (mounted && t) {
+          setCurrentTenant(t);
+          setMessage(
+            buildDefaultMessage(
+              displayNome,
+              agendamento.data,
+              agendamento.horario,
+              t
+            )
+          );
         }
       })
       .catch(() => {});
@@ -158,9 +218,9 @@ export const WhatsAppAgendamentoModal: React.FC<WhatsAppAgendamentoModalProps> =
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-[#0F223D]/60 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl max-w-lg w-full border border-emerald-200 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-white rounded-2xl max-w-lg w-full max-h-[92vh] flex flex-col border border-emerald-200 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
-        <div className="px-6 py-4 bg-emerald-700 text-white flex items-center justify-between border-b border-emerald-800">
+        <div className="px-6 py-4 bg-emerald-700 text-white flex items-center justify-between border-b border-emerald-800 shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-white/20 border border-white/30 flex items-center justify-center text-white">
               <MessageCircle className="w-4 h-4" />
@@ -185,7 +245,7 @@ export const WhatsAppAgendamentoModal: React.FC<WhatsAppAgendamentoModalProps> =
         </div>
 
         {/* Body */}
-        <div className="p-6 space-y-4">
+        <div className="p-6 space-y-4 overflow-y-auto flex-1">
           {/* Resumo do Agendamento */}
           <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
             <div className="min-w-0">
@@ -202,6 +262,16 @@ export const WhatsAppAgendamentoModal: React.FC<WhatsAppAgendamentoModalProps> =
                   <CalendarDays className="w-3.5 h-3.5" />
                   {formatarDataBR(agendamento.data)}
                 </span>
+                <span className="inline-flex items-center gap-1 font-mono font-semibold text-slate-700">
+                  <Clock className="w-3.5 h-3.5 text-slate-500" />
+                  {agendamento.horario || '07:00'}
+                </span>
+                {agendamento.medico_nome && (
+                  <span className="inline-flex items-center gap-1 font-medium text-emerald-800">
+                    <Stethoscope className="w-3.5 h-3.5 text-emerald-600" />
+                    {agendamento.medico_nome}
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -219,8 +289,10 @@ export const WhatsAppAgendamentoModal: React.FC<WhatsAppAgendamentoModalProps> =
               <input
                 id="wa-phone-input"
                 type="tel"
+                inputMode="tel"
+                maxLength={15}
                 value={phoneInput}
-                onChange={e => setPhoneInput(e.target.value)}
+                onChange={e => setPhoneInput(applyPhoneMask(e.target.value))}
                 placeholder="(85) 99999-9999"
                 className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm font-mono font-medium text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 focus:bg-white transition-colors"
               />
@@ -295,9 +367,9 @@ export const WhatsAppAgendamentoModal: React.FC<WhatsAppAgendamentoModalProps> =
                   setMessage(
                     buildDefaultMessage(
                       displayNome,
-                      agendamento.matricula,
                       agendamento.data,
-                      institutoLabel
+                      agendamento.horario,
+                      currentTenant
                     )
                   )
                 }
@@ -308,10 +380,10 @@ export const WhatsAppAgendamentoModal: React.FC<WhatsAppAgendamentoModalProps> =
             </div>
             <textarea
               id="wa-message-input"
-              rows={6}
+              rows={11}
               value={message}
               onChange={e => setMessage(e.target.value)}
-              className="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl text-xs leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 focus:bg-white transition-colors resize-none"
+              className="w-full p-3 bg-slate-50 border border-slate-300 rounded-xl text-xs leading-relaxed text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 focus:bg-white transition-colors resize-y"
             />
           </div>
 

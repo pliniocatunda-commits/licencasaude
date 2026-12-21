@@ -7,7 +7,8 @@ import {
   DashboardMetrics,
   Secretaria,
   Doctor,
-  AgendamentoPericia
+  AgendamentoPericia,
+  TenantInfo
 } from './types/index.ts';
 import { api } from './services/api.ts';
 import { firestoreService } from './services/firestore.ts';
@@ -44,7 +45,7 @@ import { ChangePasswordModal } from './components/ChangePasswordModal.tsx';
 import { CloudDatabaseModal } from './components/CloudDatabaseModal.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { useAppTheme } from './context/ThemeContext.tsx';
-import { CheckCircle2, AlertCircle, Info, X, Cloud, CloudUpload } from 'lucide-react';
+import { CheckCircle2, AlertCircle, Info, X, Cloud, CloudUpload, MapPin, Phone } from 'lucide-react';
 
 interface ToastNotification {
   id: string;
@@ -56,6 +57,7 @@ export default function App() {
   const { themeConfig } = useAppTheme();
   const [currentUser, setCurrentUser] = useState<AppUser | null>(() => api.initUser());
   const [currentTenantId, setCurrentTenantId] = useState<string>(() => api.getActiveTenantId());
+  const [currentTenant, setCurrentTenant] = useState<TenantInfo | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
   const [changePasswordModalOpen, setChangePasswordModalOpen] = useState(false);
   const [cloudDatabaseModalOpen, setCloudDatabaseModalOpen] = useState(false);
@@ -209,15 +211,35 @@ export default function App() {
     }
   }, [loadAllData]);
 
-  // Sincroniza reload quando o cliente/ambiente for alternado
+  // Sincroniza reload quando o cliente/ambiente for alternado ou editado
   useEffect(() => {
+    let isMounted = true;
+    api.getCurrentTenant().then(t => {
+      if (isMounted && t) setCurrentTenant(t);
+    }).catch(() => {});
+
     const handleTenantEvent = (e: any) => {
       const tid = e?.detail?.tenantId || api.getActiveTenantId();
       setCurrentTenantId(tid);
+      api.getCurrentTenant().then(t => {
+        if (isMounted && t) setCurrentTenant(t);
+      }).catch(() => {});
       loadAllData();
     };
+    const handleTenantUpdated = (e: Event) => {
+      const customEvent = e as CustomEvent<{ tenant?: TenantInfo }>;
+      const updated = customEvent.detail?.tenant;
+      if (updated && updated.id === api.getActiveTenantId()) {
+        setCurrentTenant(updated);
+      }
+    };
     window.addEventListener('ipme_tenant_changed', handleTenantEvent);
-    return () => window.removeEventListener('ipme_tenant_changed', handleTenantEvent);
+    window.addEventListener('ipme_tenant_updated', handleTenantUpdated);
+    return () => {
+      isMounted = false;
+      window.removeEventListener('ipme_tenant_changed', handleTenantEvent);
+      window.removeEventListener('ipme_tenant_updated', handleTenantUpdated);
+    };
   }, [loadAllData]);
 
   const handleTenantChanged = async (tenantId: string) => {
@@ -986,22 +1008,58 @@ export default function App() {
       </main>
 
       {/* Institutional Footer */}
-      <footer className={`${themeConfig.footerClass} border-t ${themeConfig.footerBorderClass} ${themeConfig.footerTextClass} py-6 text-xs transition-colors duration-200`}>
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <span className="font-bold text-white">IPME</span>
-            <span>·</span>
-            <span className="font-medium text-white/90">Instituto de Previdência do Município de Eusébio</span>
-            <span className="opacity-40">|</span>
-            <span className="opacity-80 font-mono">Regime Próprio de Previdência Social (RPPS)</span>
-          </div>
-          <div className="flex items-center gap-4 opacity-80">
-            <span>Prefeitura Municipal de Eusébio - CE</span>
-            <span>·</span>
-            <span>Auditoria e Compliance em Tempo Real</span>
-          </div>
-        </div>
-      </footer>
+      {(() => {
+        const footerSigla = currentTenant?.sigla || 'IPME';
+        const footerNome = currentTenant?.nome || 'Instituto de Previdência do Município de Eusébio';
+        const footerCidadeUf = currentTenant?.cidade && currentTenant?.uf
+          ? `${currentTenant.cidade} - ${currentTenant.uf}`
+          : 'Eusébio - CE';
+        const footerAddressParts = [
+          currentTenant?.endereco?.trim(),
+          currentTenant?.bairro?.trim() ? `Bairro ${currentTenant.bairro.trim()}` : '',
+          currentTenant?.cep?.trim() ? `CEP ${currentTenant.cep.trim()}` : '',
+        ].filter(Boolean);
+        const footerTelefone = currentTenant?.telefone?.trim() || '';
+        const hasContactInfo = footerAddressParts.length > 0 || Boolean(footerTelefone);
+
+        return (
+          <footer className={`${themeConfig.footerClass} border-t ${themeConfig.footerBorderClass} ${themeConfig.footerTextClass} py-5 text-xs transition-colors duration-200`}>
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
+                <div className="flex items-center gap-2 flex-wrap justify-center sm:justify-start">
+                  <span className="font-bold text-white">{footerSigla}</span>
+                  <span>·</span>
+                  <span className="font-medium text-white/90">{footerNome}</span>
+                  <span className="opacity-40">|</span>
+                  <span className="opacity-80 font-mono">Regime Próprio de Previdência Social (RPPS)</span>
+                </div>
+                <div className="flex items-center gap-3 opacity-80 flex-wrap justify-center sm:justify-end">
+                  <span>{footerCidadeUf}</span>
+                  <span>·</span>
+                  <span>Auditoria e Compliance em Tempo Real</span>
+                </div>
+              </div>
+
+              {hasContactInfo && (
+                <div className="mt-3 pt-3 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] opacity-85">
+                  {footerAddressParts.length > 0 && (
+                    <div className="flex items-center gap-1.5 text-center sm:text-left">
+                      <MapPin className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                      <span>{footerAddressParts.join(' · ')}</span>
+                    </div>
+                  )}
+                  {footerTelefone && (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <Phone className="w-3.5 h-3.5 shrink-0 opacity-80" />
+                      <span>{footerTelefone}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </footer>
+        );
+      })()}
 
       {/* Modals */}
       <EmployeeModal
@@ -1052,6 +1110,7 @@ export default function App() {
         onClose={() => setAgendamentoModalOpen(false)}
         onSave={handleSaveAgendamento}
         employees={employees}
+        doctors={doctors}
         initialAgendamento={selectedAgendamentoForEdit}
       />
 

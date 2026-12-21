@@ -15,11 +15,16 @@ export interface TenantInfo {
   nome: string;
   sigla: string;
   cnpj: string;
+  endereco?: string;
+  bairro?: string;
+  cep?: string;
+  telefone?: string;
   cidade: string;
   uf: string;
   ambiente: TenantEnvironment;
   ativo: boolean;
   created_at: string;
+  updated_at?: string;
   descricao?: string;
   logo_url?: string;
 }
@@ -119,9 +124,13 @@ export interface Occurrence {
 export interface AgendamentoPericia {
   id: string;
   data: string; // YYYY-MM-DD
+  horario?: string; // HH:MM (padrão 07:00)
   matricula?: string; // Vínculo obrigatório com o cadastro oficial de servidores
   nome: string;
   secretaria?: string;
+  medico_id?: string;
+  medico_nome?: string;
+  medico_crm?: string;
   created_at: string;
   updated_at: string;
   created_by: string;
