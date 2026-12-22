@@ -1202,6 +1202,21 @@ export const OccurrencesView: React.FC<OccurrencesViewProps> = ({
                               Concessão: {formatarDataBR(occ.data_concessao || occ.data_inicio)}
                             </span>
                           </div>
+                        ) : (occ.tipo === 'Readaptação' || occ.tipo === 'Readaptação Permanente') && occ.status === 'Concluída' && occ.data_retorno ? (
+                          <div className="flex flex-col">
+                            <span className="font-bold text-teal-900 text-xs">
+                              Concluída: {formatarDataBR(occ.data_retorno)}
+                            </span>
+                            {occ.tipo === 'Readaptação Permanente' ? (
+                              <span className="text-[10px] text-slate-500 font-mono">
+                                Era permanente
+                              </span>
+                            ) : occ.data_termino_inicial && occ.data_termino_inicial.split('T')[0] !== occ.data_retorno.split('T')[0] ? (
+                              <span className="text-[10px] text-slate-500 font-mono" title="Data de previsão original antes da conclusão antecipada/alterada">
+                                Prev. orig.: {formatarDataBR(occ.data_termino_inicial)}
+                              </span>
+                            ) : null}
+                          </div>
                         ) : occ.tipo === 'Readaptação Permanente' ? (
                           <div className="flex flex-col">
                             <span className="font-bold text-teal-900 text-xs">Permanente</span>

@@ -2037,7 +2037,11 @@ export const ExecutiveReportLandscapeModal: React.FC<ExecutiveReportLandscapeMod
                                     ) : occ.status === 'Concluída' ? (
                                       <span 
                                         className="inline-block px-1.5 py-0.5 rounded font-semibold text-blue-900 bg-blue-50 border border-blue-200 text-[9.5px]"
-                                        title={`Licença Concluída / Servidor Retornou em ${formatarDataBR(occ.data_retorno || occ.data_termino)}`}
+                                        title={
+                                          occ.tipo === 'Readaptação' || occ.tipo === 'Readaptação Permanente'
+                                            ? `${occ.tipo} concluída em ${formatarDataBR(occ.data_retorno || occ.data_termino)}`
+                                            : `Licença Concluída / Servidor Retornou em ${formatarDataBR(occ.data_retorno || occ.data_termino)}`
+                                        }
                                       >
                                         {formatarDataBR(occ.data_retorno || occ.data_termino)}
                                       </span>

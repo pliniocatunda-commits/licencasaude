@@ -326,8 +326,8 @@ async function startServer() {
   app.post('/api/occurrences/:id/concluir', (req: Request, res: Response) => {
     try {
       const { actorEmail, actorRole } = getActor(req);
-      const { parecerFinal, dataConcessao, atoConcessao } = req.body;
-      const updated = getTenantDb(req).concluirOccurrence(req.params.id, parecerFinal, actorEmail, actorRole, dataConcessao, atoConcessao);
+      const { parecerFinal, dataConcessao, atoConcessao, dataConclusao } = req.body;
+      const updated = getTenantDb(req).concluirOccurrence(req.params.id, parecerFinal, actorEmail, actorRole, dataConcessao, atoConcessao, dataConclusao);
       res.json({ success: true, data: updated });
     } catch (error) {
       res.status(400).json({ success: false, message: (error as Error).message });

@@ -1,5 +1,5 @@
 import { Employee, Occurrence, Secretaria, Doctor, AuditLog, AppUser, DashboardMetrics, AgendamentoPericia } from '../types/index.ts';
-import { calcularDiasPagos, normalizeSecretaria, formatarMatricula, limparCaracteres, formatarCPF } from '../utils/validation.ts';
+import { calcularDiasPagos, calcularQuantidadeDias, formatarDataBR, normalizeSecretaria, formatarMatricula, limparCaracteres, formatarCPF } from '../utils/validation.ts';
 import { parseServidoresCSV } from '../utils/csvImporter.ts';
 import eusebioOfficialData from '../data/tenants/ipme_eusebio.json';
 import sandboxOfficialData from '../data/tenants/studio_sandbox.json';
@@ -993,7 +993,8 @@ export class ClientDatabase {
     actorEmail: string,
     actorRole: 'admin' | 'operator',
     dataConcessao?: string,
-    atoConcessao?: string
+    atoConcessao?: string,
+    dataConclusao?: string
   ): Occurrence {
     const occ = this.getOccurrenceById(id);
     if (!occ) throw new Error('Ocorrência não encontrada.');
@@ -1001,6 +1002,7 @@ export class ClientDatabase {
     const now = new Date().toISOString();
     const dataHoraBR = new Date().toLocaleDateString('pt-BR');
     const isDefinitiva = occ.tipo === 'Licença Definitiva';
+    const isReadaptacao = occ.tipo === 'Readaptação' || occ.tipo === 'Readaptação Permanente';
 
     if (isDefinitiva) {
       if (!dataConcessao || !dataConcessao.trim()) {
@@ -1021,6 +1023,44 @@ export class ClientDatabase {
         entity_id: occ.id,
         action: 'ARQUIVAR',
         details: `Conclusão e arquivamento definitivo da Licença Definitiva Nº ${occ.id} (Aposentadoria homologada). Data de Concessão: ${occ.data_concessao}. Parecer: ${parecerFinal}.`,
+        changed_by: actorEmail,
+        user_role: actorRole,
+      });
+    } else if (isReadaptacao) {
+      const cleanDate = (dataConclusao || '').trim().split('T')[0];
+      if (!cleanDate || !/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+        throw new Error(`A Data de Conclusão é obrigatória para encerrar a ocorrência de ${occ.tipo}.`);
+      }
+      if (occ.data_inicio && cleanDate < occ.data_inicio.split('T')[0]) {
+        throw new Error(`A Data de Conclusão (${formatarDataBR(cleanDate)}) não pode ser anterior à data de início (${formatarDataBR(occ.data_inicio)}).`);
+      }
+
+      const prevTermino = occ.data_termino;
+      if (!occ.data_termino_inicial) {
+        occ.data_termino_inicial = prevTermino;
+      }
+      occ.data_retorno = cleanDate;
+      occ.data_termino = cleanDate;
+      occ.quantidade_dias = calcularQuantidadeDias(occ.data_inicio.split('T')[0], cleanDate);
+      occ.status = 'Concluída';
+      occ.updated_at = now;
+
+      const obsPrevisao = occ.tipo === 'Readaptação Permanente'
+        ? 'Originalmente permanente'
+        : prevTermino && prevTermino.split('T')[0] !== cleanDate
+          ? `Previsão original: ${formatarDataBR(prevTermino)}`
+          : `Confirmada na data prevista (${formatarDataBR(prevTermino)})`;
+
+      const conclusaoNote = `[Conclusão Confirmada em ${dataHoraBR} por ${actorEmail}]: Encerramento efetivo em ${formatarDataBR(cleanDate)} (${obsPrevisao}). Duração efetiva: ${occ.quantidade_dias} dia(s). ${parecerFinal ? `Parecer: ${parecerFinal}` : ''}`.trim();
+      occ.parecer_tecnico = (occ.parecer_tecnico ? occ.parecer_tecnico + '\n' : '') + conclusaoNote;
+
+      this.syncEmployeeStatus(occ.matricula, actorEmail, actorRole);
+
+      this.addAudit({
+        entity_type: 'occurrence',
+        entity_id: occ.id,
+        action: 'CONCLUIR',
+        details: `Conclusão da ${occ.tipo} Nº ${occ.id} em ${formatarDataBR(cleanDate)} (${obsPrevisao}). Duração efetiva: ${occ.quantidade_dias} dia(s). Parecer: ${parecerFinal || 'Encerramento confirmado.'}`,
         changed_by: actorEmail,
         user_role: actorRole,
       });

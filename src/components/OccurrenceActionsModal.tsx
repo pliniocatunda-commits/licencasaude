@@ -202,7 +202,7 @@ interface ConcluirModalProps {
   isOpen: boolean;
   onClose: () => void;
   occurrence: Occurrence | null;
-  onConfirm: (parecerFinal: string, dataConcessao?: string, atoConcessao?: string) => Promise<void>;
+  onConfirm: (parecerFinal: string, dataConcessao?: string, atoConcessao?: string, dataConclusao?: string) => Promise<void>;
 }
 
 export const ConcluirModal: React.FC<ConcluirModalProps> = ({
@@ -214,21 +214,36 @@ export const ConcluirModal: React.FC<ConcluirModalProps> = ({
   const [parecerFinal, setParecerFinal] = useState('');
   const [dataConcessao, setDataConcessao] = useState('');
   const [atoConcessao, setAtoConcessao] = useState('');
+  const [dataConclusao, setDataConclusao] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   const isDefinitiva = occurrence?.tipo === 'Licença Definitiva';
+  const isReadaptacao = occurrence?.tipo === 'Readaptação' || occurrence?.tipo === 'Readaptação Permanente';
+  const isReadaptacaoPermanente = occurrence?.tipo === 'Readaptação Permanente';
 
   useEffect(() => {
     if (occurrence) {
+      const todayStr = new Date().toISOString().split('T')[0];
       if (occurrence.tipo === 'Licença Definitiva') {
         setParecerFinal('Perícia médica conclusiva homologada pela Junta Médica Oficial do IPME. Servidor considerado permanentemente incapacitado para o exercício das atribuições do cargo público, sendo deferida sua aposentadoria por incapacidade definitiva. Processo pericial homologado e arquivado em definitivo.');
-        setDataConcessao(occurrence.data_concessao || new Date().toISOString().split('T')[0]);
+        setDataConcessao(occurrence.data_concessao || todayStr);
         setAtoConcessao(occurrence.ato_concessao || 'Portaria IPME de Aposentadoria');
+        setDataConclusao('');
+      } else if (occurrence.tipo === 'Readaptação' || occurrence.tipo === 'Readaptação Permanente') {
+        setParecerFinal(`Encerramento da ${occurrence.tipo} confirmado pela Junta Médica Oficial do IPME na data informada.`);
+        setDataConcessao('');
+        setAtoConcessao('');
+        const initialConclusao = occurrence.data_retorno
+          ? occurrence.data_retorno.split('T')[0]
+          : todayStr;
+        const inicioStr = occurrence.data_inicio ? occurrence.data_inicio.split('T')[0] : '';
+        setDataConclusao(inicioStr && initialConclusao < inicioStr ? inicioStr : initialConclusao);
       } else {
         setParecerFinal('Perícia de retorno realizada pela Junta Médica Oficial do IPME. Servidor avaliado clinicamente e considerado apto para retorno às atividades funcionais regulares.');
         setDataConcessao('');
         setAtoConcessao('');
+        setDataConclusao('');
       }
       setError('');
     }
@@ -236,15 +251,43 @@ export const ConcluirModal: React.FC<ConcluirModalProps> = ({
 
   if (!isOpen || !occurrence) return null;
 
+  const inicioISO = occurrence.data_inicio ? occurrence.data_inicio.split('T')[0] : '';
+  const terminoPrevistoISO = occurrence.data_termino ? occurrence.data_termino.split('T')[0] : '';
+  const diasEfetivos = isReadaptacao && dataConclusao && inicioISO && dataConclusao >= inicioISO
+    ? calcularQuantidadeDias(inicioISO, dataConclusao)
+    : null;
+  const isEncerramentoAntecipado = Boolean(
+    isReadaptacao && !isReadaptacaoPermanente && dataConclusao && terminoPrevistoISO && dataConclusao < terminoPrevistoISO
+  );
+  const isEncerramentoPosterior = Boolean(
+    isReadaptacao && !isReadaptacaoPermanente && dataConclusao && terminoPrevistoISO && dataConclusao > terminoPrevistoISO
+  );
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isDefinitiva && (!dataConcessao || !dataConcessao.trim())) {
       setError('A Data de Concessão da aposentadoria/afastamento definitivo é obrigatória.');
       return;
     }
+    if (isReadaptacao) {
+      if (!dataConclusao || !dataConclusao.trim()) {
+        setError(`A Data de Conclusão é obrigatória para encerrar a ${occurrence.tipo}.`);
+        return;
+      }
+      if (inicioISO && dataConclusao < inicioISO) {
+        setError(`A Data de Conclusão (${formatarDataBR(dataConclusao)}) não pode ser anterior à data de início (${formatarDataBR(inicioISO)}).`);
+        return;
+      }
+    }
     setLoading(true);
+    setError('');
     try {
-      await onConfirm(parecerFinal, isDefinitiva ? dataConcessao : undefined, isDefinitiva ? atoConcessao : undefined);
+      await onConfirm(
+        parecerFinal,
+        isDefinitiva ? dataConcessao : undefined,
+        isDefinitiva ? atoConcessao : undefined,
+        isReadaptacao ? dataConclusao : undefined
+      );
       onClose();
     } catch (err) {
       setError((err as Error).message || 'Erro ao concluir afastamento.');
@@ -257,21 +300,23 @@ export const ConcluirModal: React.FC<ConcluirModalProps> = ({
     <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         <div className={`px-6 py-4 text-white flex items-center justify-between border-b ${
-          isDefinitiva ? 'bg-purple-950 border-purple-900' : 'bg-emerald-950 border-emerald-900'
+          isDefinitiva ? 'bg-purple-950 border-purple-900' : isReadaptacao ? 'bg-teal-950 border-teal-900' : 'bg-emerald-950 border-emerald-900'
         }`}>
           <div className="flex items-center gap-2">
             {isDefinitiva ? (
               <Archive className="w-5 h-5 text-purple-400" />
             ) : (
-              <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+              <CheckCircle2 className={`w-5 h-5 ${isReadaptacao ? 'text-teal-300' : 'text-emerald-400'}`} />
             )}
             <h2 className="text-sm font-bold">
               {isDefinitiva 
                 ? 'Concluir Licença Definitiva (Aposentadoria / Arquivamento)' 
+                : isReadaptacao
+                ? `Concluir ${occurrence.tipo} e Confirmar Data`
                 : 'Concluir Perícia e Encerrar Afastamento'}
             </h2>
           </div>
-          <button onClick={onClose} className="text-slate-300 hover:text-white">
+          <button onClick={onClose} className="text-slate-300 hover:text-white cursor-pointer">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -302,8 +347,28 @@ export const ConcluirModal: React.FC<ConcluirModalProps> = ({
                 </span>
               </div>
             </div>
+          ) : isReadaptacao ? (
+            /* Banner para Readaptação / Readaptação Permanente */
+            <div className="p-3.5 bg-teal-50 border border-teal-200 rounded-xl space-y-1.5 text-teal-950">
+              <div className="flex items-center justify-between font-bold gap-2">
+                <span className="truncate">{occurrence.employee_nome} · Matr. {occurrence.matricula}</span>
+                <span className="px-2 py-0.5 rounded text-[10px] bg-teal-200/80 text-teal-950 font-mono shrink-0">
+                  {occurrence.tipo}
+                </span>
+              </div>
+              <div className="text-[11px] text-teal-900 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono">
+                <span>Início: <strong>{formatarDataBR(inicioISO)}</strong></span>
+                <span>
+                  Previsão original:{' '}
+                  <strong>{isReadaptacaoPermanente ? 'Permanente' : formatarDataBR(terminoPrevistoISO)}</strong>
+                </span>
+              </div>
+              <div className="text-[11px] text-teal-800 pt-0.5 leading-relaxed">
+                Confirme abaixo a <strong>data efetiva de encerramento</strong> da {occurrence.tipo.toLowerCase()}. Ao concluir, o status do servidor volta para <strong>"Ativo"</strong>, permitindo lançar uma nova licença (ex.: Licença Saúde a partir do dia seguinte).
+              </div>
+            </div>
           ) : (
-            /* Banner para Licença Padrão / Readaptação */
+            /* Banner para Licença Padrão */
             <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl space-y-1">
               <div className="font-semibold text-emerald-900">
                 {occurrence.employee_nome} · Matrícula {occurrence.matricula}
@@ -314,6 +379,48 @@ export const ConcluirModal: React.FC<ConcluirModalProps> = ({
               <div className="text-[11px] text-emerald-700 font-medium pt-1">
                 Ao concluir esta perícia, o status funcional do servidor será <strong>restaurado automaticamente para "Ativo"</strong> na folha do município.
               </div>
+            </div>
+          )}
+
+          {isReadaptacao && (
+            <div className="p-3.5 bg-slate-50 border border-teal-200 rounded-xl space-y-2.5">
+              <div>
+                <label className="block font-bold text-slate-800 mb-1">
+                  Data de Conclusão / Encerramento da {occurrence.tipo} <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="date"
+                  required
+                  min={inicioISO || undefined}
+                  value={dataConclusao}
+                  onChange={e => {
+                    setDataConclusao(e.target.value);
+                    if (error) setError('');
+                  }}
+                  className="w-full px-3 py-2 bg-white border border-teal-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 font-mono text-slate-900 font-semibold"
+                />
+                <p className="text-[10.5px] text-slate-500 mt-1 leading-relaxed">
+                  Ex.: se o servidor entrou de Licença Saúde em <strong>15/11/2026</strong>, informe <strong>14/11/2026</strong> para encerrar a readaptação na véspera.
+                </p>
+              </div>
+
+              {dataConclusao && diasEfetivos !== null && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-200/80 text-[11px]">
+                  <span className="font-mono font-semibold text-slate-700">
+                    Duração efetiva: <strong className="text-teal-900">{diasEfetivos} {diasEfetivos === 1 ? 'dia' : 'dias'}</strong>
+                  </span>
+                  {isEncerramentoAntecipado && (
+                    <span className="text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded font-medium text-[10.5px]">
+                      Antecipada · Prev. original: {formatarDataBR(terminoPrevistoISO)}
+                    </span>
+                  )}
+                  {isEncerramentoPosterior && (
+                    <span className="text-blue-800 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded font-medium text-[10.5px]">
+                      Após prev. original ({formatarDataBR(terminoPrevistoISO)})
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -357,7 +464,7 @@ export const ConcluirModal: React.FC<ConcluirModalProps> = ({
               value={parecerFinal}
               onChange={e => setParecerFinal(e.target.value)}
               className={`w-full px-3 py-2 bg-slate-50 border rounded-lg focus:outline-none focus:ring-2 ${
-                isDefinitiva ? 'border-purple-300 focus:ring-purple-500' : 'border-slate-200 focus:ring-emerald-500'
+                isDefinitiva ? 'border-purple-300 focus:ring-purple-500' : isReadaptacao ? 'border-teal-300 focus:ring-teal-500' : 'border-slate-200 focus:ring-emerald-500'
               }`}
             />
           </div>
@@ -374,7 +481,7 @@ export const ConcluirModal: React.FC<ConcluirModalProps> = ({
               type="submit"
               disabled={loading}
               className={`px-4 py-2 font-bold text-white rounded-lg shadow-sm transition-colors disabled:opacity-50 flex items-center gap-1.5 cursor-pointer ${
-                isDefinitiva ? 'bg-purple-800 hover:bg-purple-700' : 'bg-emerald-600 hover:bg-emerald-500'
+                isDefinitiva ? 'bg-purple-800 hover:bg-purple-700' : isReadaptacao ? 'bg-teal-700 hover:bg-teal-600' : 'bg-emerald-600 hover:bg-emerald-500'
               }`}
             >
               {isDefinitiva ? (
@@ -385,7 +492,7 @@ export const ConcluirModal: React.FC<ConcluirModalProps> = ({
               ) : (
                 <>
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>{loading ? 'Salvando...' : 'Confirmar Conclusão e Retorno'}</span>
+                  <span>{loading ? 'Salvando...' : isReadaptacao ? 'Confirmar Conclusão nesta Data' : 'Confirmar Conclusão e Retorno'}</span>
                 </>
               )}
             </button>

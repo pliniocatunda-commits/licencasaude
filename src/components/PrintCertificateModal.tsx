@@ -292,15 +292,28 @@ export const PrintCertificateModal: React.FC<PrintCertificateModalProps> = ({
                 <span className="text-slate-500 block text-[11px]">
                   {occurrence.tipo === 'Licença Definitiva' 
                     ? 'Data da Concessão Definitiva:' 
+                    : (occurrence.tipo === 'Readaptação' || occurrence.tipo === 'Readaptação Permanente') && occurrence.status === 'Concluída' && occurrence.data_retorno
+                    ? 'Data de Conclusão Confirmada:'
                     : occurrence.tipo === 'Readaptação Permanente'
                     ? 'Data da Concessão Permanente:'
                     : 'Término / Previsão de Retorno:'}
                 </span>
                 <span className="font-mono font-bold text-slate-900 text-sm">
-                  {(occurrence.tipo === 'Licença Definitiva' || occurrence.tipo === 'Readaptação Permanente')
+                  {(occurrence.tipo === 'Readaptação' || occurrence.tipo === 'Readaptação Permanente') && occurrence.status === 'Concluída' && occurrence.data_retorno
+                    ? formatarDataBR(occurrence.data_retorno)
+                    : (occurrence.tipo === 'Licença Definitiva' || occurrence.tipo === 'Readaptação Permanente')
                     ? formatarDataBR(occurrence.data_concessao || occurrence.data_inicio) 
                     : formatarDataBR(occurrence.data_termino)}
                 </span>
+                {(occurrence.tipo === 'Readaptação' || occurrence.tipo === 'Readaptação Permanente') && occurrence.status === 'Concluída' && occurrence.data_retorno && (
+                  occurrence.tipo === 'Readaptação Permanente' ? (
+                    <span className="text-[10px] block font-sans text-slate-500">Originalmente permanente</span>
+                  ) : occurrence.data_termino_inicial && occurrence.data_termino_inicial.split('T')[0] !== occurrence.data_retorno.split('T')[0] ? (
+                    <span className="text-[10px] block font-sans text-slate-500">
+                      Prev. original: {formatarDataBR(occurrence.data_termino_inicial)}
+                    </span>
+                  ) : null
+                )}
                 {(occurrence.tipo === 'Licença Definitiva' || occurrence.tipo === 'Readaptação Permanente') && occurrence.ato_concessao && (
                   <span className={`text-[10px] block font-sans ${occurrence.tipo === 'Readaptação Permanente' ? 'text-teal-700 font-semibold' : 'text-purple-700'}`}>
                     {occurrence.ato_concessao}

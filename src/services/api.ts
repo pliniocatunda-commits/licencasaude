@@ -367,7 +367,8 @@ class ApiService {
     id: string,
     parecerFinal: string,
     dataConcessao?: string,
-    atoConcessao?: string
+    atoConcessao?: string,
+    dataConclusao?: string
   ): Promise<Occurrence> {
     return this.request(
       `/api/occurrences/${id}/concluir`,
@@ -377,12 +378,13 @@ class ApiService {
           parecerFinal,
           dataConcessao,
           atoConcessao,
+          dataConclusao,
           actorEmail: this.actorEmail,
           actorRole: this.actorRole,
         }),
       },
       async () => {
-        const updated = clientDb.concluirOccurrence(id, parecerFinal, this.actorEmail, this.actorRole, dataConcessao, atoConcessao);
+        const updated = clientDb.concluirOccurrence(id, parecerFinal, this.actorEmail, this.actorRole, dataConcessao, atoConcessao, dataConclusao);
         firestoreService.saveOccurrence(updated, this.getActiveTenantId()).catch(err => {
           console.warn('[Firestore] Erro ao concluir ocorrência na nuvem:', err);
         });

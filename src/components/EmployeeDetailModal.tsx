@@ -390,6 +390,10 @@ export const EmployeeDetailModal: React.FC<EmployeeDetailModalProps> = ({
                           <span>{formatarDataBR(occ.data_inicio)} até</span>
                           {occ.tipo === 'Licença Definitiva' ? (
                             <span>Definitivo</span>
+                          ) : (occ.tipo === 'Readaptação' || occ.tipo === 'Readaptação Permanente') && occ.status === 'Concluída' && occ.data_retorno ? (
+                            <span className="font-bold text-teal-900 bg-teal-50 border border-teal-200 px-1.5 py-0.5 rounded text-[11px]">
+                              {formatarDataBR(occ.data_retorno)} (Concluída)
+                            </span>
                           ) : isPrevisaoRetornoEmAtraso(occ.data_termino, occ.status, occ.tipo) ? (
                             <span className="font-bold text-rose-800 bg-rose-100 border border-rose-300 px-1.5 py-0.5 rounded text-[11px] inline-flex items-center gap-1" title="Previsão de retorno expirada!">
                               <AlertCircle className="w-3 h-3 text-rose-600 animate-pulse" />
@@ -399,6 +403,17 @@ export const EmployeeDetailModal: React.FC<EmployeeDetailModalProps> = ({
                             <span>{formatarDataBR(occ.data_termino)}</span>
                           )}
                         </div>
+                        {(occ.tipo === 'Readaptação' || occ.tipo === 'Readaptação Permanente') && occ.status === 'Concluída' && occ.data_retorno && (
+                          occ.tipo === 'Readaptação Permanente' ? (
+                            <span className="text-slate-500 block text-[11px] font-mono">
+                              Originalmente permanente
+                            </span>
+                          ) : occ.data_termino_inicial && occ.data_termino_inicial.split('T')[0] !== occ.data_retorno.split('T')[0] ? (
+                            <span className="text-slate-500 block text-[11px] font-mono">
+                              Previsão original: {formatarDataBR(occ.data_termino_inicial)}
+                            </span>
+                          ) : null
+                        )}
                         {occ.tipo === 'Licença Definitiva' && (occ.data_concessao || occ.data_inicio) && (
                           <span className="text-purple-700 block text-[11px] font-semibold">
                             Concessão: {formatarDataBR(occ.data_concessao || occ.data_inicio)}{occ.ato_concessao ? ` (${occ.ato_concessao})` : ''}

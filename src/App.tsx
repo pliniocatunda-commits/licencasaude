@@ -12,6 +12,7 @@ import {
 } from './types/index.ts';
 import { api } from './services/api.ts';
 import { firestoreService } from './services/firestore.ts';
+import { formatarDataBR } from './utils/validation.ts';
 import { Header } from './components/Header.tsx';
 import { DashboardView } from './components/DashboardView.tsx';
 import { EmployeesView } from './components/EmployeesView.tsx';
@@ -599,12 +600,14 @@ export default function App() {
     setConcluirModalOpen(true);
   };
 
-  const handleConfirmConcluir = async (parecerFinal: string, dataConcessao?: string, atoConcessao?: string) => {
+  const handleConfirmConcluir = async (parecerFinal: string, dataConcessao?: string, atoConcessao?: string, dataConclusao?: string) => {
     if (!targetOccurrence) return;
     try {
-      await api.concluirOccurrence(targetOccurrence.id, parecerFinal, dataConcessao, atoConcessao);
+      await api.concluirOccurrence(targetOccurrence.id, parecerFinal, dataConcessao, atoConcessao, dataConclusao);
       if (targetOccurrence.tipo === 'Licença Definitiva') {
         addToast('success', `Aposentadoria homologada com sucesso! Ocorrência Nº ${targetOccurrence.id} arquivada e servidor classificado como Aposentado.`);
+      } else if ((targetOccurrence.tipo === 'Readaptação' || targetOccurrence.tipo === 'Readaptação Permanente') && dataConclusao) {
+        addToast('success', `${targetOccurrence.tipo} concluída em ${formatarDataBR(dataConclusao)}. Servidor ${targetOccurrence.employee_nome} restaurado para status Ativo.`);
       } else {
         addToast('success', `Perícia concluída. Servidor ${targetOccurrence.employee_nome} restaurado para status Ativo.`);
       }
